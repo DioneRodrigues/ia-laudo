@@ -23,7 +23,8 @@
       const responsePromise = EV.AudioBroker.call('api', payload);
       const response = await (aborted ? Promise.race([responsePromise, aborted]) : responsePromise);
       if (!response || typeof response.ok !== 'boolean') throw new TypeError('Resposta inválida do service worker da extensão.');
-      if (response.status === 0) throw new TypeError(response.error || 'Falha de rede ao acessar o backend pela extensão.');
+      if (response.status === 401 && response.data?.error?.code?.startsWith('AUTH_')) EV.Auth?.require(response.data.error.code);
+      if (response.status === 0) throw Object.assign(new TypeError('Não foi possível conectar ao serviço.'), { code: response.code });
       return response;
     } finally {
       if (abortListener) signal.removeEventListener('abort', abortListener);

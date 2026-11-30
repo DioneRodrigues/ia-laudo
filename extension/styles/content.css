@@ -197,3 +197,16 @@
 #eden-voice-transcriber-root.ev-narrow .ev-recording-actions { gap: 6px; }
 #eden-voice-transcriber-root.ev-narrow .ev-recording-actions .ev-recording-button { flex: 1 1 auto; }
 @media (prefers-reduced-motion: reduce) { #eden-voice-transcriber-root .ev-recording-button { transition: none; } }
+
+.ev-local-player { width: 100%; height: 145px; border: 0; }
+.ev-microphone-meter { width: 100%; }
+.ev-microphone-level { font-size: 12px; }
+
+#eden-voice-transcriber-root .ev-clinical { display: contents; }
+#eden-voice-transcriber-root .ev-auth-view { padding: 20px; overflow: auto; }
+#eden-voice-transcriber-root .ev-login-form { display: grid; gap: 12px; max-width: 400px; margin-top: 14px; }
+#eden-voice-transcriber-root .ev-login-form label { display: grid; gap: 4px; }
+#eden-voice-transcriber-root .ev-login-form input { font: inherit; padding: 9px; border: 1px solid #a59ac8; border-radius: 6px; }
+#eden-voice-transcriber-root .ev-account { display: flex; align-items: center; gap: 12px; padding: 8px 20px; font-size: 12px; }
+#eden-voice-transcriber-root .ev-account .ev-logout { margin-left: auto; }
+#eden-voice-transcriber-root .ev-offline { color: #885000; }

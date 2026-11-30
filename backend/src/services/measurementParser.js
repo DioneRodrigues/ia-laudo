@@ -25,7 +25,7 @@ export function parseMeasurements(text, context = {}, details = {}) {
     const structure = unique.length === 1 ? unique[0] : hint.structure;
     const rule = MEASUREMENT_RULES[structure?.replace(/_(direito|esquerdo)$/, '')];
     const units = [...s.matchAll(new RegExp(`\\b${unit}\\b`, 'g'))].map((m) => /^(mm|mili)/.test(m[1]) ? 'mm' : 'cm');
-    const resolvedUnit = new Set(units).size === 1 ? units[0] : !units.length && rule?.exams.includes(context.examContext) ? rule.defaultUnit : null;
+    const resolvedUnit = new Set(units).size === 1 ? units[0] : !units.length && (!rule?.requiresCommand || context.calculateVolume) && rule?.exams.includes(context.examContext) ? rule.defaultUnit : null;
     const axesMatches = [...s.matchAll(new RegExp(`(${number})\\s*(?:${unit}\\s*)?${axis}\\b`, 'g'))];
     const triple = s.match(new RegExp(`(${number})\\s*(?:x|por|vezes)\\s*(${number})(?:\\s*(?:x|por|vezes)\\s*(${number}))?\\b`));
     let values, axes;
@@ -58,6 +58,11 @@ export function renderMeasurements(text, measurements) {
     let normalized = m.sourceText.replace(new RegExp(`\\b${spoken}\\s+(?:por|vezes|x)\\s+${spoken}(?:\\s+(?:por|vezes|x)\\s+${spoken})?`, 'gi'), (match) => normalizeMeasurementNumbers(match).replace(/\s+(por|vezes|x)\s+/g, ' x ').replace(/(\d)\.(\d)/g, '$1,$2'));
     normalized = normalized.replace(/(\d)\.(\d)/g, '$1,$2');
     if (m.volume === undefined) { output = output.replace(m.sourceText, normalized); continue; }
+    if (m.structure?.startsWith('lobo_') && /^lobo (?:direito|esquerdo)[\s,:]*[\d\s.,x]+(?:cm|mm)?[.!]?$/i.test(normalized.trim())) {
+      const label = m.structure.includes('direito') ? 'Lobo direito' : 'Lobo esquerdo';
+      output = output.replace(m.sourceText, `${label} ${m.values.map(formatMeasurementNumber).join(' x ')} ${m.unit}. Volume: ${formatMeasurementNumber(m.volume)} cm³.`);
+      continue;
+    }
     // Preserve all clinical qualifiers; append deterministic dimensions and volume to their source segment.
     const label = m.structure.replaceAll('_', ' ');
     output = output.replace(m.sourceText, `${normalized} ${label}: ${m.values.map(formatMeasurementNumber).join(' x ')} ${m.unit}. Volume aproximado: ${formatMeasurementNumber(m.volume)} cm³.`);

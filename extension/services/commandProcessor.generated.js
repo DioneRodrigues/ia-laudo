@@ -27,11 +27,24 @@
     axes: /\b(longitudinal|antero[ -]?posterior|ap|transversal|transverso)\b/
   };
   var EXAM_REPORT_TERMS = {
+    tireoide: /^istmo[,: ]+\d+(?:[.,]\d+)?[.!]?$/,
     abdome: /^(rim|figado|vesicula|coledoco|pancreas|baco|aorta)\b/,
     mama: /^(mamilo|retroareolar|mama|bi[ -]?rads)\b/,
     transvaginal: /^(endometrio|miometrio|ovario|utero|diu)\b/
   };
+  var thyroidLobeRule = {
+    exams: ["tireoide"],
+    defaultUnit: "cm",
+    calculateVolume: true,
+    requiresCommand: true,
+    formula: "ellipsoid",
+    factor: 0.523,
+    outputDecimals: 2,
+    competingTarget: /\b(cisto|nodulo|lesao|massa)\b/
+  };
   var MEASUREMENT_RULES = {
+    lobo_direito_tireoide: thyroidLobeRule,
+    lobo_esquerdo_tireoide: thyroidLobeRule,
     rim: { exams: ["abdome"], defaultUnit: "cm", axes: ["longitudinal", "anteroposterior", "transverse"], calculateVolume: true, formula: "ellipsoid", factor: 0.523, outputDecimals: 1, competingTarget: /\b(cisto|nodulo|lesao|massa|calculo)\b/ },
     coledoco: { exams: ["abdome"], defaultUnit: "mm", calculateVolume: false }
   };
@@ -568,7 +581,7 @@
       id: "transvaginal-mioma",
       exams: ["transvaginal"],
       label: "Transvaginal - Mioma",
-      aliases: ["mioma", "mioma uterino"],
+      aliases: ["mioma uterino"],
       replacement: "Miom\xE9trio: Heterog\xEAneo pela presen\xE7a de n\xF3dulos miomatosos, sendo:\n- Intramural, localizado na parede corporal @, medindo @ cm, FIGO"
     },
     {
@@ -848,7 +861,12 @@
       id: "abdome-hemangioma",
       exams: ["abdome"],
       label: "Abdome - Hemangioma",
-      aliases: ["hemangioma", "hemangioma no f\xEDgado", "hemangioma no figado"],
+      aliases: [
+        "hemangioma",
+        "hemangioma no f\xEDgado",
+        "hemangioma no figado",
+        "emangioma"
+      ],
       replacement: "Presen\xE7a de n\xF3dulo s\xF3lido hiperec\xF3ico, com contornos regulares, localizado no segmento @@@, do lobo hep\xE1tico @@@, medindo @@@ cm."
     },
     {
@@ -1037,12 +1055,17 @@
         `[Eden Voice] Comandos dispon\xEDveis para o exame: ${allowedCommands.length}`
       );
       logger.info("[Eden Voice] Processando comandos m\xE9dicos");
-      const candidates = findMedicalCommandCandidates(text, allowedCommands, logger);
+      const candidates = findMedicalCommandCandidates(
+        text,
+        allowedCommands,
+        logger
+      );
       let cursor = 0;
       const pieces = [];
       const applied = [];
       for (const { start, end, command, alias } of candidates) {
-        if (start < cursor || isMedicalCommandNegated(text, start, end, command)) continue;
+        if (start < cursor || isMedicalCommandNegated(text, start, end, command))
+          continue;
         const detectedText = text.slice(start, end);
         pieces.push(text.slice(cursor, start), command.replacement);
         cursor = end;
@@ -1075,6 +1098,14 @@
   }
   var processMedicalCommands = createMedicalCommandProcessor(MEDICAL_COMMANDS);
 
+  // src/config/systemCommands.js
+  var SYSTEM_COMMANDS = [{
+    id: "calculate-volume",
+    label: "Calcular volume",
+    aliases: ["calcular o volume", "calcule o volume", "calcula o volume", "calcular volume", "calcule volume"],
+    action: "calculate_volume"
+  }];
+
   // src/services/clinicalText.js
   var splitDictation = (text) => String(text).match(/(?:\d[.,]\d|[^.!?\n;])+(?:[.!?;]+|$)/gu)?.map((s) => s.trim()).filter(Boolean) || [];
   function stripTrailingFillers(text) {
@@ -1091,14 +1122,14 @@
       return { id, text: text.slice(start, end), start, end };
     });
   }
-  var CLASSIFICATION_REASONS = ["report", "question", "patient_answer", "instruction", "conversation", "unknown"];
+  var CLASSIFICATION_REASONS = ["report", "system_command", "question", "patient_answer", "instruction", "conversation", "unknown"];
   function validateClassification(originalSegments, classification, allowedReasons = CLASSIFICATION_REASONS) {
     if (!classification || Object.keys(classification).length !== 1 || !Array.isArray(classification.segments) || classification.segments.length !== originalSegments.length) throw new Error("INVALID_CLASSIFICATION");
     const ids = new Set(originalSegments.map((s) => s.id));
     const seen = /* @__PURE__ */ new Set();
     for (const item of classification.segments) {
       if (!item || Object.keys(item).sort().join(",") !== "id,include,reason" || !Number.isInteger(item.id) || !ids.has(item.id) || seen.has(item.id) || typeof item.include !== "boolean" || !allowedReasons.includes(item.reason)) throw new Error("INVALID_CLASSIFICATION");
-      if (allowedReasons === CLASSIFICATION_REASONS && item.include !== (item.reason === "report")) throw new Error("INVALID_CLASSIFICATION");
+      if (allowedReasons === CLASSIFICATION_REASONS && item.include !== ["report", "system_command"].includes(item.reason)) throw new Error("INVALID_CLASSIFICATION");
       seen.add(item.id);
     }
     return classification;
@@ -1107,6 +1138,37 @@
     validateClassification(originalSegments, classification, [...CLASSIFICATION_REASONS, "medical_command", "clinical_measurement", "strong_clinical_measurement", "negated_medical_command"]);
     const included = new Set(classification.segments.filter((s) => s.include).map((s) => s.id));
     return originalSegments.filter((s) => included.has(s.id)).map((s) => s.text).join(" ");
+  }
+
+  // src/services/systemCommandDetector.js
+  function detectSystemCommands(text, segments = segmentTranscription(text)) {
+    const commands = [];
+    for (const segment of segments) {
+      for (const command of SYSTEM_COMMANDS) {
+        const pattern = new RegExp(`\\b(?:${command.aliases.join("|")})\\b`, "gi");
+        for (const match of segment.text.matchAll(pattern)) {
+          if (/\b(?:não|nao|nunca|sem)\s+(?:\w+\s+){0,2}$/iu.test(segment.text.slice(0, match.index))) continue;
+          commands.push({
+            id: command.id,
+            label: command.label,
+            detectedText: match[0],
+            action: command.action,
+            start: segment.start + match.index,
+            end: segment.start + match.index + match[0].length,
+            executed: false
+          });
+        }
+      }
+    }
+    return commands.sort((a, b) => a.start - b.start);
+  }
+  function consumeSystemCommands(text) {
+    let output = text;
+    for (const command of detectSystemCommands(text).reverse()) {
+      const tail = output.slice(command.end).replace(/^\s*[.!?;]?\s*/, "");
+      output = `${output.slice(0, command.start).trimEnd()} ${tail}`;
+    }
+    return output.trim();
   }
 
   // src/config/measurementDetection.js
@@ -1206,6 +1268,7 @@
     const exam = context.examContext || resolveExamContext(context.examName).id;
     const protectedCommands = context.protectedCommands ?? detectMedicalCommands(text, context).commands;
     const measurementHints = context.measurementHints ?? detectMeasurements(text, context);
+    const systemCommands = context.systemCommands ?? detectSystemCommands(text);
     let cursor = 0;
     const original = text;
     const segments = splitDictation(text).map((text2) => {
@@ -1234,7 +1297,12 @@
         intent = "unknown";
         reason = "negated_medical_command";
       }
-      return { text: text2, ...measurementHint ? { measurementHint, clinicalScore: measurementHint.clinicalScore, reason } : {}, ...commandCandidates.length ? { reason, commandCandidates, protectedCommands: confirmed.map((c) => c.id), negated: !confirmed.length } : {}, role: "unknown", intent, includeInReport: intent === "report", confidence: intent === "unknown" ? 0 : 0.95 };
+      const systemCommandCandidates = systemCommands.filter((c) => c.start >= start && c.end <= end);
+      if (systemCommandCandidates.length) {
+        intent = "report";
+        reason = "system_command";
+      }
+      return { text: text2, ...systemCommandCandidates.length ? { reason, systemCommandCandidates } : {}, ...measurementHint ? { measurementHint, clinicalScore: measurementHint.clinicalScore, reason } : {}, ...commandCandidates.length ? { reason, commandCandidates, protectedCommands: confirmed.map((c) => c.id), negated: !confirmed.length } : {}, role: "unknown", intent, includeInReport: intent === "report", confidence: intent === "unknown" ? 0 : 0.95 };
     });
     const result = { filteredText: segments.filter((s) => s.includeInReport).map((s) => s.text).join(" "), segments };
     Object.assign(details, result, { includedSegments: segments.filter((s) => s.includeInReport).length, ignoredSegments: segments.filter((s) => !s.includeInReport).length });
@@ -1265,7 +1333,7 @@
       const structure = unique.length === 1 ? unique[0] : hint.structure;
       const rule = MEASUREMENT_RULES[structure?.replace(/_(direito|esquerdo)$/, "")];
       const units = [...s.matchAll(new RegExp(`\\b${unit}\\b`, "g"))].map((m) => /^(mm|mili)/.test(m[1]) ? "mm" : "cm");
-      const resolvedUnit = new Set(units).size === 1 ? units[0] : !units.length && rule?.exams.includes(context.examContext) ? rule.defaultUnit : null;
+      const resolvedUnit = new Set(units).size === 1 ? units[0] : !units.length && (!rule?.requiresCommand || context.calculateVolume) && rule?.exams.includes(context.examContext) ? rule.defaultUnit : null;
       const axesMatches = [...s.matchAll(new RegExp(`(${number2})\\s*(?:${unit}\\s*)?${axis}\\b`, "g"))];
       const triple = s.match(new RegExp(`(${number2})\\s*(?:x|por|vezes)\\s*(${number2})(?:\\s*(?:x|por|vezes)\\s*(${number2}))?\\b`));
       let values, axes;
@@ -1310,6 +1378,11 @@
         output = output.replace(m.sourceText, normalized);
         continue;
       }
+      if (m.structure?.startsWith("lobo_") && /^lobo (?:direito|esquerdo)[\s,:]*[\d\s.,x]+(?:cm|mm)?[.!]?$/i.test(normalized.trim())) {
+        const label2 = m.structure.includes("direito") ? "Lobo direito" : "Lobo esquerdo";
+        output = output.replace(m.sourceText, `${label2} ${m.values.map(formatMeasurementNumber).join(" x ")} ${m.unit}. Volume: ${formatMeasurementNumber(m.volume)} cm\xB3.`);
+        continue;
+      }
       const label = m.structure.replaceAll("_", " ");
       output = output.replace(m.sourceText, `${normalized} ${label}: ${m.values.map(formatMeasurementNumber).join(" x ")} ${m.unit}. Volume aproximado: ${formatMeasurementNumber(m.volume)} cm\xB3.`);
     }
@@ -1317,11 +1390,11 @@
   }
 
   // src/services/measurementCalculator.js
-  function calculateMeasurements(measurements, examContext) {
+  function calculateMeasurements(measurements, examContext, { calculateVolume = false } = {}) {
     return measurements.map((measurement) => {
       const rule = MEASUREMENT_RULES[measurement.structure?.replace(/_(direito|esquerdo)$/, "")];
       const values = measurement.values;
-      if (!rule?.calculateVolume || !rule.exams.includes(examContext) || rule.formula !== "ellipsoid" || measurement.type !== "dimensions3d" || values?.length !== 3 || !values.every((n) => Number.isFinite(n) && n > 0) || !["cm", "mm"].includes(measurement.unit) || measurement.ambiguous) return measurement;
+      if (!rule?.calculateVolume || rule.requiresCommand && !calculateVolume || measurement.suspiciousValue || !rule.exams.includes(examContext) || rule.formula !== "ellipsoid" || measurement.type !== "dimensions3d" || values?.length !== 3 || !values.every((n) => Number.isFinite(n) && n > 0) || !["cm", "mm"].includes(measurement.unit) || measurement.ambiguous) return measurement;
       const cm = values.map((n) => measurement.unit === "mm" ? n / 10 : n);
       const volume = Number(cm.reduce((a, b) => a * b, rule.factor).toFixed(rule.outputDecimals));
       return { ...measurement, volume, volumeUnit: "cm\xB3" };
@@ -1331,6 +1404,8 @@
   // src/services/clinicalPipeline.js
   function prepareClinicalDictation(originalText, context = {}, logger = console, options = {}) {
     const examContext = context.examContext || resolveExamContext(context.examName).id;
+    const originalSegments = segmentTranscription(originalText);
+    const systemCommands = detectSystemCommands(originalText, originalSegments);
     const filterDetails = {};
     let filteredText = originalText;
     try {
@@ -1338,20 +1413,21 @@
       const detection = detectMedicalCommands(originalText, { ...context, examContext });
       filterDetails.commandCandidates = detection.commands;
       if (options.classification) {
-        const originalSegments = segmentTranscription(originalText);
         buildFilteredText(originalSegments, options.classification);
         filterDetails.segments = originalSegments.map((segment) => {
           const decision = options.classification.segments.find((s) => s.id === segment.id);
           const commandCandidates = detection.commands.filter((c) => c.start >= segment.start && c.end <= segment.end).map((c) => ({ ...c, execute: !c.negated }));
           const protectedCommands = commandCandidates.filter((c) => !c.negated).map((c) => c.id);
-          const includeInReport = protectedCommands.length > 0 || decision.include;
-          const reason = protectedCommands.length ? "medical_command" : decision.reason;
+          const systemCommandCandidates = systemCommands.filter((c) => c.start >= segment.start && c.end <= segment.end);
+          const includeInReport = systemCommandCandidates.length > 0 || protectedCommands.length > 0 || decision.include;
+          const reason = systemCommandCandidates.length ? "system_command" : protectedCommands.length ? "medical_command" : decision.reason;
           return {
             ...segment,
             role: "unknown",
             intent: includeInReport ? "report" : decision.reason,
             reason,
             includeInReport,
+            systemCommandCandidates,
             commandCandidates,
             protectedCommands
           };
@@ -1363,7 +1439,7 @@
       } else {
         const measurementHints = detectMeasurements(originalText, { ...context, examContext });
         filterDetails.measurementHints = measurementHints;
-        ({ filteredText } = filterClinicalDictation(originalText, { ...context, examContext, protectedCommands: detection.commands, measurementHints }, filterDetails));
+        ({ filteredText } = filterClinicalDictation(originalText, { ...context, examContext, systemCommands, protectedCommands: detection.commands, measurementHints }, filterDetails));
       }
       logger.info(`[Eden Voice] Segmentos inclu\xEDdos: ${filterDetails.includedSegments}`);
       logger.info(`[Eden Voice] Segmentos ignorados: ${filterDetails.ignoredSegments}`);
@@ -1373,14 +1449,15 @@
     }
     let text = filteredText, measurements = [];
     try {
-      measurements = calculateMeasurements(parseMeasurements(filteredText, { examContext }), examContext);
-      text = renderMeasurements(filteredText, measurements);
-      for (const m of measurements) {
-        logger.info(`[Eden Voice] Medida detectada: ${m.structure || "unknown"}`);
-        if (m.values) logger.info(`[Eden Voice] Dimens\xF5es: ${m.values.join(" x ")} ${m.unit || "unidade desconhecida"}`);
-        if (m.volume !== void 0) logger.info(`[Eden Voice] Volume calculado: ${m.volume} cm\xB3`);
+      const measurementInput = consumeSystemCommands(filteredText);
+      const calculateVolume = systemCommands.some((c) => c.action === "calculate_volume");
+      measurements = calculateMeasurements(parseMeasurements(measurementInput, { examContext, calculateVolume }), examContext, { calculateVolume });
+      text = renderMeasurements(measurementInput, measurements);
+      for (const command of systemCommands) {
+        command.executed = command.action === "calculate_volume" && measurements.some((m) => m.volume !== void 0);
       }
     } catch {
+      filterDetails.measurementError = "MEASUREMENT_PARSER_ERROR";
       logger.warn("[Eden Voice] Falha nas medidas; texto cl\xEDnico preservado");
     }
     const mode = options.classification ? options.mode || "ai" : "deterministic_fallback";
@@ -1391,11 +1468,12 @@
     logger.info(`[Eden Voice] Included: ${filterDetails.includedSegments || 0}`);
     logger.info(`[Eden Voice] Excluded: ${filterDetails.ignoredSegments || 0}`);
     logger.info(`[Eden Voice] Protected medical commands: ${(filterDetails.commandCandidates || []).filter((c) => !c.negated).length}`);
-    return { text, measurementText: text, filteredText, filterDetails, clinicalFilter, measurements, pipelineVersion: 5 };
+    return { systemCommands, text, measurementText: text, filteredText, filterDetails, clinicalFilter, measurements, pipelineVersion: 5 };
   }
 
   // <stdin>
   globalThis.EdenVoice ||= {};
+  globalThis.EdenVoice.detectSystemCommands = detectSystemCommands;
   globalThis.EdenVoice.detectMeasurements = detectMeasurements;
   globalThis.EdenVoice.detectMedicalCommands = detectMedicalCommands;
   globalThis.EdenVoice.prepareClinicalDictation = prepareClinicalDictation;

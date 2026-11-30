@@ -1,3 +1,4 @@
+import { createProcessingError } from '../services/monitoringMetadata.js';
 import { prepareClinicalDictationWithAI } from '../services/aiClinicalPipeline.js';
 import { resolveExamMetadata } from '../config/examCatalog.js';
 import { createWriteStream } from 'node:fs';
@@ -38,11 +39,17 @@ export function getTranscriptionFailureDiagnostics(error) {
 }
 
 export default async function transcribeRoutes(app, { uploadsDir, transcribeAudio, processMedicalCommands, logStore, classifyClinicalSegments, clinicalFilterConfig }) {
-  app.post('/transcribe/:logId/status', async (request, reply) => {
-    const { status, completionToken, error } = request.body || {};
-    const updated = logStore.finish(request.params.logId, completionToken, { status, error });
+  app.post('/monitoring', { bodyLimit: 64000 }, async (request, reply) => {
+    const event = request.body;
+    if (!event || typeof event.eventId !== 'string' || !/^[\w:-]{1,180}$/.test(event.eventId) || typeof event.recordingId !== 'string') return reply.code(400).send({ success: false });
+    return { success: true, logId: logStore.receive(event, request.user) };
+  });
+  app.post('/transcribe/:logId/status', { bodyLimit: 1024 * 1024 }, async (request, reply) => {
+    const { status, completionToken, error, metadata, pipeline } = request.body || {};
+    if (request.user && !logStore.isOwner(request.params.logId, request.user.id)) return reply.code(404).send({ success: false });
+    const updated = logStore.finish(request.params.logId, completionToken, { status, error, metadata, pipeline });
     if (!updated) return reply.code(404).send({ success: false, error: 'Registro não encontrado ou token de conclusão inválido.' });
-    return { success: true };
+    return { success: true, completionToken: logStore.rotateCompletionToken(request.params.logId) };
   });
 
   app.post('/transcribe', async (request, reply) => {
@@ -51,7 +58,7 @@ export default async function transcribeRoutes(app, { uploadsDir, transcribeAudi
     let logId = null, completionToken = null;
     let transcriptionStartedAt = null, transcriptionDurationMs = 0;
     let medicalCommandCount = 0;
-    let clinical = {};
+    let clinical = {}, monitoring = null, stage = 'transcription', mimeType, failureDiagnostics = {};
     let medicalCommands = [];
     let commandProcessing = { success: true };
     let exam = resolveExamMetadata(null);
@@ -71,10 +78,12 @@ export default async function transcribeRoutes(app, { uploadsDir, transcribeAudi
             if (Number.isFinite(parsed)) audioDurationSeconds = Math.max(0, Math.min(parsed, 36000));
           } else if (part.fieldname === 'recordingStartedAt') recordingStartedAt = part.value;
           else if (part.fieldname === 'recordingFinishedAt') recordingFinishedAt = part.value;
+          else if (part.fieldname === 'monitoring') { try { monitoring = JSON.parse(part.value); } catch { monitoring = null; } }
           else throw httpError(400, 'Campo de formulário não suportado.');
           continue;
         }
         if (part.type !== 'file' || part.fieldname !== 'audio' || filePath) { part.file?.resume(); throw httpError(400, 'Envie somente um arquivo no campo audio.'); }
+        mimeType = part.mimetype;
         const extension = formats.get(part.mimetype.split(';')[0]);
         if (!extension) { part.file.resume(); throw httpError(415, 'Formato de áudio não suportado.'); }
         directory = await mkdtemp(join(uploadsDir, 'audio-'));
@@ -88,16 +97,23 @@ export default async function transcribeRoutes(app, { uploadsDir, transcribeAudi
       exam = resolveExamMetadata(patientContext?.examName);
       transcriptionStartedAt = performance.now();
       ({ id: logId, token: completionToken } = logStore.begin({
+        doctor: request.user,
         patient: patientContext,
         exam,
         audio: { durationSeconds: audioDurationSeconds, sizeBytes: size },
         recordingStartedAt, recordingFinishedAt,
       }));
+      logStore.metadata(logId, { ...monitoring, audio: { ...monitoring?.audio, durationSeconds: audioDurationSeconds, sizeBytes: size, mimeType } });
       text = await transcribeAudio(filePath, { signal: controller.signal });
       transcriptionDurationMs = performance.now() - transcriptionStartedAt;
-      if (typeof text !== 'string' || !text.trim()) throw httpError(502, 'O serviço não retornou uma transcrição válida.');
+      if (typeof text !== 'string' || !text.trim()) throw Object.assign(httpError(502, 'Nenhuma fala foi reconhecida.'), { code: 'TRANSCRIPTION_EMPTY' });
+      logStore.checkpoint(logId, 'transcription');
       originalText = text;
+      stage = 'clinical_filter';
       clinical = await prepareClinicalDictationWithAI(originalText, { examName: patientContext?.examName }, app.log, { classifier: classifyClinicalSegments, config: clinicalFilterConfig, signal: controller.signal });
+      logStore.checkpoint(logId, 'clinical_filter', clinical.filterDetails?.failed ? 'failed' : 'success', clinical.filterDetails?.failed ? 'CLINICAL_FILTER_ERROR' : undefined);
+      logStore.checkpoint(logId, 'measurements', clinical.filterDetails?.measurementError ? 'failed' : 'success', clinical.filterDetails?.measurementError);
+      stage = 'commands';
       try {
         const details = {};
         const processedText = processMedicalCommands(clinical.text, details, app.log, { examName: patientContext?.examName });
@@ -110,17 +126,19 @@ export default async function transcribeRoutes(app, { uploadsDir, transcribeAudi
         app.log.error('[Eden Voice] Erro ao processar comandos; mantendo transcrição original');
         text = originalText;
       }
+      logStore.checkpoint(logId, 'commands', commandProcessing.success ? 'success' : 'failed', commandProcessing.code);
       logStore.addTranscript(logId, {
-        originalText, filteredText: clinical.filteredText, filterDetails: clinical.filterDetails, clinicalFilter: clinical.clinicalFilter, measurements: clinical.measurements, finalText: text, commands: medicalCommands,
+        originalText, filteredText: clinical.filteredText, filterDetails: clinical.filterDetails, clinicalFilter: clinical.clinicalFilter, systemCommands: clinical.systemCommands, measurements: clinical.measurements, finalText: text, commands: medicalCommands,
         durationMs: transcriptionDurationMs,
       });
     } catch (error) {
+      failureDiagnostics = getTranscriptionFailureDiagnostics(error);
       if (transcriptionStartedAt !== null) transcriptionDurationMs = performance.now() - transcriptionStartedAt;
       app.log.error({ event: 'transcription_upstream_failed', ...getTranscriptionFailureDiagnostics(error) },
         'Falha na transcrição (detalhes sensíveis omitidos)');
       if (error.code === 'FST_REQ_FILE_TOO_LARGE') failure = httpError(413, 'O áudio excedeu o limite de 20 MB.');
       else if (['FST_FILES_LIMIT', 'FST_FIELDS_LIMIT', 'FST_PARTS_LIMIT', 'FST_INVALID_MULTIPART_CONTENT_TYPE'].includes(error.code)) failure = httpError(400, 'Envie somente um arquivo no campo audio.');
-      else if (error.name === 'APIConnectionTimeoutError' || error.name === 'AbortError') failure = httpError(504, 'Tempo limite excedido ou requisição cancelada.');
+      else if (error.name === 'APIConnectionTimeoutError' || error.name === 'AbortError') failure = Object.assign(httpError(504, 'Tempo limite excedido ou requisição cancelada.'), { code: 'TRANSCRIPTION_TIMEOUT' });
       else if (error.code === 'TRANSCRIPTION_EMPTY') failure = Object.assign(httpError(502, 'Nenhuma fala foi reconhecida.'), { code: 'TRANSCRIPTION_EMPTY' });
       else if (error.statusCode && error.statusCode < 600) failure = error;
       else if (Number.isInteger(error.status) && error.status >= 400 && error.status < 600) {
@@ -138,10 +156,12 @@ export default async function transcribeRoutes(app, { uploadsDir, transcribeAudi
         }
       }
     }
-    if (failure && logId) logStore.fail(logId, 'transcription', failure.message, transcriptionDurationMs);
+    const errorDetail = failure ? createProcessingError(stage, { code: failure.code || (stage === 'clinical_filter' ? 'CLINICAL_FILTER_ERROR' : [502,503,504].includes(failure.statusCode) ? `BACKEND_${failure.statusCode}` : 'PROCESS_FAILED'), technical: { httpStatus: failure.statusCode, upstreamStatus: failureDiagnostics.upstreamStatus, upstreamCode: failureDiagnostics.errorCode, requestId: failureDiagnostics.upstreamRequestId } }) : null;
+    if (failure && logId) logStore.checkpoint(logId, stage, 'failed', errorDetail.code);
+    if (failure && logId) logStore.fail(logId, stage, failure.message, transcriptionDurationMs, errorDetail);
     const statusCode = failure?.statusCode || 200;
     app.log.info({ event: 'transcription', logId, durationMs: Math.round(performance.now() - started), bytes: size, success: !failure, statusCode });
-    return reply.code(statusCode).send(failure ? { success: false, error: failure.message, ...(failure.code ? { code: failure.code } : {}), logId } : {
+    return reply.code(statusCode).send(failure ? { success: false, error: failure.message, code: errorDetail.code, errorDetail, logId, completionToken } : {
       success: true, ...clinical, originalText, text, commandProcessing, medicalCommandCount, medicalCommands, exam, examResolution: { source: 'automatic' }, logId, completionToken,
     });
   });

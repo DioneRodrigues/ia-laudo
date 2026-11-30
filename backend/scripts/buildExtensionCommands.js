@@ -8,7 +8,9 @@ await build({
       import { prepareClinicalDictation } from './src/services/clinicalPipeline.js';
       import { detectMedicalCommands } from './src/services/medicalCommandDetector.js';
       import { detectMeasurements } from './src/services/measurementDetector.js';
+      import { detectSystemCommands } from './src/services/systemCommandDetector.js';
       globalThis.EdenVoice ||= {};
+      globalThis.EdenVoice.detectSystemCommands = detectSystemCommands;
       globalThis.EdenVoice.detectMeasurements = detectMeasurements;
       globalThis.EdenVoice.detectMedicalCommands = detectMedicalCommands;
       globalThis.EdenVoice.prepareClinicalDictation = prepareClinicalDictation;

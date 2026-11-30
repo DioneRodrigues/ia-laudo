@@ -12,8 +12,9 @@
   }[error.name] || 'Não foi possível iniciar a gravação. Verifique o microfone.');
 
   EV.AudioRecorder = class {
-    constructor(onUnexpectedStop, onFinalized) {
+    constructor(onUnexpectedStop, onFinalized, onLevel = () => {}) {
       this.onFinalized = onFinalized;
+      this.onLevel = onLevel;
       this.onUnexpectedStop = onUnexpectedStop;
       this.generation = 0;
       this.activeSince = null;
@@ -41,6 +42,8 @@
     closeTracks() {
       this.freezeDuration();
       if (this.stream) {
+        this.trackInfo = { ...EV.getMediaTrackInfo(this.stream.getAudioTracks()[0]), mutedAtStart: this.trackInfo?.mutedAtStart, everUnmuted: this.trackInfo?.everUnmuted };
+        this.stopMonitor?.();
         this.stream.getTracks().forEach((track) => track.stop());
         this.stream = null;
         log('Microfone encerrado');
@@ -61,6 +64,13 @@
       }
       this.stream = stream;
       try {
+        const track = stream.getAudioTracks()[0];
+        this.trackInfo = { ...EV.getMediaTrackInfo(track), mutedAtStart: !!track?.muted || track?.enabled === false, everUnmuted: !track?.muted };
+        if (!track || track.readyState === 'ended') throw Object.assign(new Error(EV.createProcessingError('capture', { code: 'AUDIO_TRACK_ENDED' }).message), { code: 'AUDIO_TRACK_ENDED' });
+        if (track.muted || !track.enabled) this.onLevel({ muted: true });
+        track.addEventListener('mute', () => this.onLevel({ muted: true }));
+        track.addEventListener('unmute', () => { this.trackInfo.everUnmuted = true; });
+        this.stopMonitor = EV.monitorMicrophone(stream, (level) => this.onLevel({ ...level, muted: track.muted || !track.enabled }), () => this.recorder?.state === 'recording');
         const preferred = 'audio/webm;codecs=opus';
         this.recorder = new MediaRecorder(stream, MediaRecorder.isTypeSupported(preferred) ? { mimeType: preferred } : {});
         const chunks = [];
@@ -83,8 +93,8 @@
           this.recorder.onstop = async () => {
             this.closeTracks();
             const blob = new Blob(chunks, { type: this.recorder.mimeType || chunks[0]?.type || 'audio/webm' });
-            if (!blob.size) return reject(new Error('A gravação ficou vazia. Grave novamente.'));
-            try { await this.onFinalized?.(blob, this.durationSeconds()); }
+            if (!blob.size) return reject(Object.assign(new Error(EV.createProcessingError('audio_validation', { code: 'AUDIO_EMPTY' }).message), { code: 'AUDIO_EMPTY' }));
+            try { await this.onFinalized?.(blob, this.durationSeconds(), this.trackInfo); }
             catch (storageError) { return reject(storageError); }
             if (failure) return reject(failure);
             log(`Blob criado: ${(blob.size / 1024 / 1024).toFixed(2)} MB`);
@@ -95,7 +105,7 @@
         this.finished.catch(() => {});
         stream.getAudioTracks().forEach((track) => track.addEventListener('ended', () => {
           if (['recording', 'paused'].includes(this.recorder.state)) {
-            failure = new Error('O microfone foi desconectado. Grave novamente.');
+            failure = Object.assign(new Error(EV.createProcessingError('capture', { code: 'AUDIO_TRACK_ENDED' }).message), { code: 'AUDIO_TRACK_ENDED' });
             this.stop();
             this.onUnexpectedStop(failure);
           }
@@ -105,7 +115,7 @@
         this.recorder.start(1000);
         this.recordedMs = 0;
         this.activeSince = performance.now();
-      } catch (error) { this.closeTracks(); throw microphoneError(error); }
+      } catch (error) { this.closeTracks(); throw error.code ? error : microphoneError(error); }
     }
     stop() {
       if (this.recorder?.state !== 'inactive' && this.recorder) this.recorder.stop();

@@ -9,17 +9,32 @@
   "scripts": {
     "start": "node --env-file=.env src/server.js",
     "dev": "node --env-file=.env --watch src/server.js",
-    "test": "node --test test/clinicalClassifierDiagnostics.test.js test/clinicalSegmentClassifier.test.js test/measurementDetector.test.js test/medicalCommandDetector.test.js test/clinicalPipeline.test.js test/backend.test.js test/commandProcessor.test.js test/examContext.test.js test/transcriptionService.test.js test/admin.test.js",
+    "test": "node --test test/databaseHealth.test.js test/systemCommandDetector.test.js test/clinicalClassifierDiagnostics.test.js test/clinicalSegmentClassifier.test.js test/measurementDetector.test.js test/medicalCommandDetector.test.js test/clinicalPipeline.test.js test/backend.test.js test/commandProcessor.test.js test/examContext.test.js test/transcriptionService.test.js test/admin.test.js test/audioDiagnostics.test.js test/extensionAuth.test.js test/clinicalAuth.test.js",
     "test:browser": "node --test test/browser.test.js",
     "test:audio": "node --test test/audioRecovery.test.js test/extensionStorage.test.js",
     "build:extension": "node scripts/buildExtensionCommands.js",
-    "diagnostics:clinical": "node --env-file=.env scripts/checkClinicalClassifier.js"
+    "diagnostics:clinical": "node --env-file=.env scripts/checkClinicalClassifier.js",
+    "test:monitoring": "node --test test/adminMonitoring.test.js",
+    "db:generate": "prisma generate",
+    "db:validate": "prisma validate",
+    "db:migrate": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
+    "db:bootstrap-admin": "node --env-file-if-exists=.env scripts/bootstrapAdmin.js",
+    "test:database": "node --test test/database.integration.test.js",
+    "admin:create": "node --env-file-if-exists=.env scripts/bootstrapAdmin.js",
+    "test:auth": "node --test test/auth.integration.test.js",
+    "test:phase3": "node --test test/extensionAuth.test.js test/clinicalAuth.test.js",
+    "test:phase3:browser": "node --test test/extensionAuth.browser.test.js"
   },
   "dependencies": {
     "@fastify/cors": "^11.0.0",
     "@fastify/multipart": "^9.0.0",
+    "@fastify/rate-limit": "^10.3.0",
+    "@prisma/client": "6.19.3",
+    "argon2": "0.44.0",
     "fastify": "^5.12.5",
-    "openai": "^6.0.0"
+    "openai": "^6.0.0",
+    "prisma": "6.19.3"
   },
   "devDependencies": {
     "@tiptap/core": "^3.0.0",

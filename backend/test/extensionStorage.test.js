@@ -19,6 +19,8 @@ test('Extensão instalada: canal binário autenticado e IndexedDB na origem da e
   await context.route('https://pacs.evacenter.com/**', (route) => route.fulfill({ contentType: 'text/html',
     headers: { 'content-security-policy': "default-src 'self'; media-src 'none'; frame-src 'self' chrome-extension:" },
     body: '<!doctype html><body><div class="tiptap ProseMirror" contenteditable="true"></div></body>' }));
+  await context.route('**/auth/me', route => route.fulfill({ json: { success: true, data: { user: { id: 'test-doctor', name: 'Teste', role: 'DOCTOR' } } } }));
+  await worker.evaluate(() => chrome.storage.local.set({ edenVoiceSession: { sessionToken: 'a'.repeat(43), user: { id: 'test-doctor', name: 'Teste', role: 'DOCTOR' }, expiresAt: '2030-01-01' } }));
   const page = await context.newPage(); await page.goto('https://pacs.evacenter.com/test');
   await page.waitForFunction(() => !!document.querySelector('iframe'));
   const frame = page.frames().find((frame) => frame.url().endsWith('/storage/broker.html')) || await page.waitForEvent('framenavigated', { predicate: (frame) => frame.url().endsWith('/storage/broker.html') });
@@ -36,7 +38,7 @@ test('Extensão instalada: canal binário autenticado e IndexedDB na origem da e
   };
   const id = await execute(`(async () => {
     const now = new Date().toISOString(); const id = crypto.randomUUID();
-    await EdenVoice.AudioStore.saveRecording({ id, createdAt: now, updatedAt: now, status: 'failed', patient: { name: 'Teste' }, exam: { name: 'Abdome' }, audio: { blob: new Blob(['binary-clinical-test'], { type: 'audio/webm' }) }, processing: {}, transcription: {}, insertion: {} }); return id;
+    await EdenVoice.AudioStore.saveRecording({ id, ownerUserId: 'test-doctor', createdAt: now, updatedAt: now, status: 'failed', patient: { name: 'Teste' }, exam: { name: 'Abdome' }, audio: { blob: new Blob(['binary-clinical-test'], { type: 'audio/webm' }) }, processing: {}, transcription: {}, insertion: {} }); return id;
   })()`);
   assert.equal(await execute(`EdenVoice.AudioStore.getRecording(${JSON.stringify(id)}).then(row => row.audio.blob.text())`), 'binary-clinical-test');
   // A real PCM tone verifies media decoding, not just Blob bytes/fetch.
@@ -61,6 +63,22 @@ test('Extensão instalada: canal binário autenticado e IndexedDB na origem da e
     });
   });
   assert.ok(await safeAudio.evaluate((audio) => audio.currentTime > 0), 'O player da extensão reproduz com media-src none no PACS.');
+  const diagnostics = await execute(`(async () => {
+    const createTestAudioBlob = ${createTestAudioBlob.toString()};
+    const tone = createTestAudioBlob();
+    const bytes = await tone.arrayBuffer(); new Uint8Array(bytes, 44).fill(0);
+    const silence = new Blob([bytes], { type: 'audio/wav' });
+    const valid = await EdenVoice.analyzeRecordedAudio({ blob: tone, durationMs: 1000 });
+    const silent = await EdenVoice.analyzeRecordedAudio({ blob: silence, durationMs: 1000 });
+    const now = new Date().toISOString(); const id = crypto.randomUUID();
+    await EdenVoice.AudioStore.saveRecording({ id, ownerUserId: 'test-doctor', createdAt: now, status: 'pending', audio: { blob: silence, durationSeconds: 1 }, patient: {}, exam: {}, recording: {}, processing: {}, transcription: {}, insertion: {} });
+    let transcriptions = 0; const request = EdenVoice.ApiClient.request;
+    EdenVoice.ApiClient = { request: async args => { if (args.path === '/transcribe') transcriptions++; return { ok: true }; } };
+    const row = await EdenVoice.RecordingProcessor.processRecording(id);
+    EdenVoice.ApiClient = { request };
+    return { valid: valid.status, silent: silent.status, code: row.processing.lastError.code, transcriptions, preserved: (await EdenVoice.AudioStore.getRecording(id)).audio.blob.size };
+  })()`);
+  assert.deepEqual(diagnostics, { valid: 'ok', silent: 'silent', code: 'AUDIO_SILENT', transcriptions: 0, preserved: 32044 });
   let uploads = 0;
   await context.route('**/transcribe', async (route) => {
     uploads++;

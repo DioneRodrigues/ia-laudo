@@ -8,11 +8,16 @@ export const DICTATION_PATTERNS = {
   axes: /\b(longitudinal|antero[ -]?posterior|ap|transversal|transverso)\b/,
 };
 export const EXAM_REPORT_TERMS = {
+  tireoide: /^istmo[,: ]+\d+(?:[.,]\d+)?[.!]?$/,
   abdome: /^(rim|figado|vesicula|coledoco|pancreas|baco|aorta)\b/,
   mama: /^(mamilo|retroareolar|mama|bi[ -]?rads)\b/,
   transvaginal: /^(endometrio|miometrio|ovario|utero|diu)\b/,
 };
+const thyroidLobeRule = { exams: ['tireoide'], defaultUnit: 'cm', calculateVolume: true, requiresCommand: true,
+  formula: 'ellipsoid', factor: 0.523, outputDecimals: 2, competingTarget: /\b(cisto|nodulo|lesao|massa)\b/ };
 export const MEASUREMENT_RULES = {
+  lobo_direito_tireoide: thyroidLobeRule,
+  lobo_esquerdo_tireoide: thyroidLobeRule,
   rim: { exams: ['abdome'], defaultUnit: 'cm', axes: ['longitudinal', 'anteroposterior', 'transverse'], calculateVolume: true, formula: 'ellipsoid', factor: 0.523, outputDecimals: 1, competingTarget: /\b(cisto|nodulo|lesao|massa|calculo)\b/ },
   coledoco: { exams: ['abdome'], defaultUnit: 'mm', calculateVolume: false },
 };

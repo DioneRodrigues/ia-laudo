@@ -25,6 +25,18 @@
           <div class="ev-brand"><strong>Assistente de ditado</strong><span>Exclusivo Clínica da Mama</span></div>
           <button type="button" class="ev-close" aria-label="Fechar painel e acessar o editor Eden" title="Fechar e acessar o editor">${icon('close')}</button>
         </header>
+        <section class="ev-auth-view">
+          <p class="ev-auth-status" role="status">Carregando Eden Voice...</p>
+          <p class="ev-auth-preserved" hidden>Seu áudio foi preservado. Entre novamente para continuar o processamento.</p>
+          <form class="ev-login-form" hidden autocomplete="off">
+            <label>Login<input class="ev-login" type="text" required maxlength="200" autocomplete="off"></label>
+            <label>Senha<input class="ev-password" type="password" required maxlength="1024" autocomplete="off"></label>
+            <button class="ev-primary ev-login-submit" type="submit">Entrar</button>
+          </form>
+          <button type="button" class="ev-auth-retry" hidden>Tentar conexão novamente</button>
+        </section>
+        <div class="ev-account" hidden><span class="ev-user-name"></span><span class="ev-offline" hidden>Sem conexão. Áudio será preservado localmente.</span><button type="button" class="ev-logout">Sair</button></div>
+        <div class="ev-clinical" hidden>
         <nav class="ev-tabs" role="tablist" aria-label="Seções do Eden Voice">
           <button type="button" class="ev-tab" role="tab" id="ev-tab-dictation" aria-controls="ev-view-dictation" aria-selected="true">Ditado</button>
           <button type="button" class="ev-tab" role="tab" id="ev-tab-masks" aria-controls="ev-view-masks" aria-selected="false">Máscaras</button>
@@ -40,7 +52,7 @@
             <output class="ev-timer" aria-label="Tempo de gravação">00:00</output>
           </div>
           <div class="ev-wave" aria-hidden="true">${Array.from({ length: 25 }, (_, i) => `<i style="--bar:${8 + ((i * 17) % 27)}px;--delay:${-(i % 7) * 0.13}s"></i>`).join('')}</div>
-          <audio controls aria-label="Ouvir gravação" hidden></audio>
+          <a class="ev-local-player-link" target="_blank" rel="noopener" hidden>Ouvir áudio em nova aba</a><iframe class="ev-local-player" title="Ouvir gravação salva" hidden></iframe><p class="ev-microphone-level" role="status" hidden></p><meter class="ev-microphone-meter" min="0" max="1" value="0" hidden></meter>
           <p class="ev-error" role="alert" hidden></p>
           <p class="ev-exam-warning" role="status" hidden></p>
           <section class="ev-command-section" hidden aria-label="Comandos médicos expandidos">
@@ -53,11 +65,13 @@
         </div>
         <div class="ev-bottom"><div class="ev-actions"></div><p class="ev-replace-note">Ao transcrever, o novo ditado substitui o texto do campo Eden.</p></div>
         <footer class="ev-footer"><span class="ev-footer-dot" aria-hidden="true"></span>Ditado exclusivo pela extensão</footer>
+        </div>
       </div>`;
     const get = (selector) => root.querySelector(selector);
     const logoURL = globalThis.chrome?.runtime?.getURL?.('assets/clinicadamama-logo.png');
     if (logoURL) get('.ev-logo').src = logoURL;
     else get('.ev-logo').hidden = true;
+    let authAllowed = false, authBusy = false;
     let editor, saved, closed = false, frame, activeView = 'dictation', reservedHeight = 380;
     const resize = new ResizeObserver(() => schedulePosition());
     const restore = () => {
@@ -110,6 +124,18 @@
       else { cover(); get('.ev-close').focus({ preventScroll: true }); }
       position();
     };
+    get('.ev-login-form').onsubmit = async event => {
+      event.preventDefault();
+      if (authBusy) return;
+      authBusy = true;
+      const button = get('.ev-login-submit'); button.disabled = true; button.textContent = 'Entrando...';
+      const password = get('.ev-password').value;
+      get('.ev-password').value = '';
+      try { await handlers.login(get('.ev-login').value, password); }
+      finally { authBusy = false; button.disabled = false; button.textContent = 'Entrar'; get('.ev-password').value = ''; }
+    };
+    get('.ev-auth-retry').onclick = () => handlers.validateSession();
+    get('.ev-logout').onclick = () => handlers.logout();
     get('.ev-pending').onclick = () => { void handlers.history(); };
     get('.ev-close').onclick = () => { void handlers.close(); };
     const activateView = (view) => {
@@ -132,6 +158,30 @@
     EV.Logger?.info('Interface criada');
     return {
       root,
+      auth(snapshot, preserved = false) {
+        authAllowed = ['authenticated', 'offline'].includes(snapshot.state) && EV.Auth.canUseDictation(snapshot.user);
+        get('.ev-auth-view').hidden = authAllowed;
+        get('.ev-clinical').hidden = !authAllowed;
+        get('.ev-account').hidden = !authAllowed;
+        get('.ev-user-name').textContent = authAllowed ? snapshot.user.name : '';
+        get('.ev-offline').hidden = snapshot.state !== 'offline';
+        get('.ev-auth-status').textContent = snapshot.state === 'initializing' ? 'Carregando Eden Voice...'
+          : snapshot.code ? EV.Auth.message(snapshot.code) : 'Acesse sua conta para continuar.';
+        get('.ev-login-form').hidden = snapshot.state !== 'unauthenticated';
+        get('.ev-auth-retry').hidden = !['offline', 'error'].includes(snapshot.state);
+        get('.ev-auth-preserved').hidden = !preserved || snapshot.state === 'initializing' || authAllowed;
+        if (!authAllowed) {
+          get('.ev-password').value = '';
+          get('textarea').value = '';
+          get('.ev-command-list').replaceChildren();
+          get('.ev-history-content').replaceChildren();
+          get('.ev-mask-content').replaceChildren();
+          get('.ev-local-player').removeAttribute('src');
+          EV.Monitoring?.releasePlayers();
+          activateView('dictation');
+        }
+        schedulePosition();
+      },
       pending(count) { const badge = get('.ev-pending'); badge.hidden = !count; badge.textContent = `⚠ ${count} gravações pendentes de processamento. Ver pendências`; },
       attach(target) {
         if (!root.isConnected) document.body?.append(root);
@@ -168,8 +218,12 @@
         get('.ev-timer').textContent = [...(hours ? [hours] : []), Math.floor(seconds / 60) % 60, seconds % 60]
           .map((n) => String(n).padStart(2, '0')).join(':');
       },
-      render({ state, error = '', audioURL = '', text = '', medicalCommandCount = 0, medicalCommands = [], exam }) {
-        if (activeView !== 'dictation') return;
+      microphoneLevel(level) {
+        get('.ev-microphone-meter').value = Math.min(1, (level.rms || 0) * 15);
+        get('.ev-microphone-level').textContent = level.muted ? 'Microfone sem sinal de áudio. Verifique se está conectado, ativado e sem mudo.' : level.unavailable ? 'Medidor de áudio indisponível.' : level.silent ? 'Não estamos detectando som no microfone.' : 'Microfone ativo';
+      },
+      render({ state, error = '', recordingId, errorCode, text = '', medicalCommandCount = 0, medicalCommands = [], exam }) {
+        if (!authAllowed || activeView !== 'dictation') return;
         // Dá espaço para ler a expansão sem ocultar as ações; listas longas ainda rolam.
         reservedHeight = medicalCommandCount > 0 || text ? 480 : 380;
         if (saved && editor.style.minHeight !== `${reservedHeight}px`) editor.style.minHeight = `${reservedHeight}px`;
@@ -201,12 +255,13 @@
         }
         get('.ev-no-commands').hidden = medicalCommandCount > 0 || !['success', 'sent'].includes(state);
         get('.ev-error').textContent = error; get('.ev-error').hidden = !error;
-        const audio = get('audio'); audio.hidden = state !== 'ready';
-        if (audio.getAttribute('src') !== (audioURL || null)) {
-          audio.pause();
-          if (audioURL) audio.src = audioURL; else audio.removeAttribute('src');
-          audio.load();
-        }
+        const audio = get('.ev-local-player'); audio.hidden = state !== 'ready' || !recordingId;
+        const playerLink = get('.ev-local-player-link'); playerLink.hidden = audio.hidden;
+        const playerURL = state === 'ready' && recordingId ? chrome.runtime.getURL(`storage/player.html?id=${encodeURIComponent(recordingId)}`) : null;
+        if (playerURL) playerLink.href = playerURL; else playerLink.removeAttribute('href');
+        if (audio.getAttribute('src') !== playerURL) { if (playerURL) audio.src = playerURL; else audio.removeAttribute('src'); }
+        get('.ev-microphone-level').hidden = state !== 'recording';
+        get('.ev-microphone-meter').hidden = state !== 'recording';
         get('.ev-recovery').hidden = !text;
         get('textarea').value = text;
         get('.ev-replace-note').hidden = !['idle', 'ready'].includes(state);
@@ -214,7 +269,7 @@
         const buttons = {
           idle: [['Iniciar gravação', 'start', 'mic']], recording: [['Finalizar', 'stop', 'stop'], ['Pausar captura', 'pause', 'pause']],
           paused: [['Retomar captura', 'resume', 'resume'], ['Finalizar', 'stop', 'stop']],
-          ready: [['Transcrever', 'transcribe', 'send'], ['Manter no histórico', 'reset', 'file']],
+          ready: errorCode?.startsWith('AUDIO_') ? [['Gravar novamente', 'reset', 'mic'], ['Manter no histórico', 'reset', 'file']] : [[errorCode ? 'Tentar novamente' : 'Transcrever', 'transcribe', 'send'], ['Gravar novamente', 'reset', 'mic'], ['Manter no histórico', 'reset', 'file']],
           filtered: [['Novo ditado', 'reset', 'mic']], success: [['Novo ditado', 'reset', 'mic']], sent: [['Novo ditado', 'reset', 'mic']],
           recovery: [['Novo ditado', 'reset', 'mic']], error: [['Tentar novo ditado', 'reset', 'mic']],
         };

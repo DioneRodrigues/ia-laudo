@@ -10,7 +10,7 @@
     return !!patient && !!exam && patient === normalize(current?.patientName) && exam === normalize(current?.examName);
   };
   const emit = () => window.dispatchEvent(new Event('eden-recordings-changed'));
-  const structuredError = (stage, error) => ({ stage, code: error.code || (error.name === 'AbortError' ? 'TIMEOUT' : 'PROCESS_FAILED'), message: error.message || String(error), timestamp: new Date().toISOString() });
+  const structuredError = (stage, error) => EV.createProcessingError(stage, error);
   const failure = (message, code, retryable = false) => Object.assign(new Error(message), { code, retryable });
   async function saveLog(row) {
     const { blob, ...audio } = row.audio;
@@ -19,10 +19,37 @@
     delete log.remoteCompletionToken;
     try { await EV.LogStore?.saveLog(log); } catch { console.warn('[Eden Voice] Falha de observabilidade; gravação preservada'); }
   }
+  function metadata(row) {
+    return { recordingId: row.id, timestamp: row.createdAt, patient: { name: row.patient?.name, gender: row.patient?.gender, age: row.patient?.age }, exam: row.exam,
+      audio: { durationSeconds: row.audio?.durationSeconds, sizeBytes: row.audio?.sizeBytes ?? row.audio?.blob?.size, mimeType: row.audio?.mimeType, diagnostics: row.audio?.diagnostics },
+      processing: { ...row.processing, status: row.status }, insertion: row.insertion };
+  }
   async function report(row, status, error) {
-    if (!row.remoteLogId || !row.remoteCompletionToken) return;
-    try { await EV.ApiClient.request({ path: `/transcribe/${encodeURIComponent(row.remoteLogId)}/status`, method: 'POST', json: { status, completionToken: row.remoteCompletionToken, ...(error ? { error } : {}) } }); }
-    catch { console.warn('[Eden Voice] Falha ao atualizar monitoramento remoto'); }
+    if (navigator.onLine === false) { await EV.AudioStore.updateRecording(row.id, { processing: { monitoringPending: true } }); return; }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      let response;
+      const pipeline = typeof row.transcription?.processedText === 'string' ? {
+        originalText: row.transcription.originalText, filteredText: row.transcription.filteredText,
+        finalText: row.transcription.processedText, durationMs: row.transcription.durationMs,
+        clinicalFilter: row.clinicalFilter, filterDetails: row.filterDetails, commands: row.commands, systemCommands: row.systemCommands, measurements: row.measurements,
+      } : undefined;
+      if (row.remoteLogId && row.remoteCompletionToken) {
+        response = await EV.ApiClient.request({ path: `/transcribe/${encodeURIComponent(row.remoteLogId)}/status`, method: 'POST', json: { status, completionToken: row.remoteCompletionToken, metadata: metadata(row), ...(pipeline ? { pipeline } : {}), ...(error ? { error } : {}) } }, { signal: controller.signal });
+      } else {
+        response = await EV.ApiClient.request({ path: '/monitoring', method: 'POST', json: {
+          ...metadata(row), status, error, eventId: `${row.id}:${row.processing?.attemptCount || 0}:${status}` } }, { signal: controller.signal });
+      }
+      await EV.AudioStore.updateRecording(row.id, { ...(response.data?.completionToken ? { remoteCompletionToken: response.data.completionToken } : {}), processing: { monitoringPending: !response.ok } });
+    } catch {
+      await EV.AudioStore.updateRecording(row.id, { processing: { monitoringPending: true } }).catch(() => {});
+      console.warn('[Eden Voice] Monitoramento pendente; áudio preservado');
+    } finally { clearTimeout(timeout); }
+  }
+  async function flushMonitoring() {
+    if (navigator.onLine === false || EV.Auth && EV.Auth.getState().state !== 'authenticated') return;
+    for (const row of await EV.AudioStore.getRecentRecordings()) if (row.processing?.monitoringPending) await report(row, row.status === 'success' ? 'success' : 'error', row.processing.lastError);
   }
   async function processRecording(id, { automatic = false, isActive = () => true, onStage = () => {} } = {}) {
     if (processingIds.has(id)) return;
@@ -33,28 +60,47 @@
       if (!locked) return;
       row = await EV.AudioStore.getRecording(id);
       if (!row || row.status === 'success') return row;
-      if (automatic && (navigator.onLine === false || !['pending', 'failed'].includes(row.status)
+      if (EV.Auth && row.ownerUserId !== EV.Auth.getCurrentUser()?.id) return row;
+      if (automatic && (!['pending', 'failed'].includes(row.status)
         || (row.processing?.autoAttempts || 0) >= EV.AUDIO_RETENTION.MAX_AUTO_RETRIES
         || (row.status === 'failed' && !row.processing?.autoRetryable))) return row;
-      if (!(row.audio?.blob instanceof Blob) || !row.audio.blob.size) throw failure('Áudio local inválido.', 'INVALID_BLOB');
-      if (navigator.onLine === false && !row.transcription?.originalText) return row;
+
+      if (EV.Auth) {
+        stage = 'authentication';
+        const auth = navigator.onLine === false ? EV.Auth.getState() : await EV.Auth.validateSession();
+        if (auth.state === 'unauthenticated') throw failure('Autenticação necessária.', auth.code || 'AUTH_REQUIRED');
+        if (auth.state !== 'authenticated') throw failure('Sem conexão.', 'NETWORK_OFFLINE', true);
+      }
       // Capture route/editor before asynchronous work as well as comparing patient/exam before insertion.
       let editorContext;
       try { editorContext = EV.captureContext(); } catch { /* Transcription can still be saved without an editor. */ }
-      const valid = () => isActive() && !!editorContext && EV.contextIsCurrent(editorContext)
+      const valid = () => (!EV.Auth || EV.Auth.canAccess() && row.ownerUserId === EV.Auth.getCurrentUser()?.id) && isActive() && !!editorContext && EV.contextIsCurrent(editorContext)
         && EV.isSameRecordingContext(row, EV.getPatientContext());
       const checkpoint = async (patch) => {
         let saved;
         try { saved = await EV.AudioStore.updateRecording(id, patch); }
         catch (error) { stage = 'storage'; throw error; }
         if (!saved) throw failure('Gravação local não encontrada.', 'RECORDING_MISSING');
-        row = saved; emit(); return row;
+        row = { ...saved, audio: { ...row.audio, ...saved.audio } }; emit(); return row;
+      };
+      const mark = async (name, status = 'success') => {
+        if ((row.processing?.checkpoints || []).some(c => c.stage === name && c.status === status && c.attempt === row.processing?.attemptCount)) return;
+        await checkpoint({ processing: { checkpoints: [...(row.processing?.checkpoints || []), { stage: name, status, timestamp: new Date().toISOString(), attempt: row.processing?.attemptCount || 0 }].slice(-100) } });
       };
       attempted = true;
       await checkpoint({ processing: { attemptCount: (row.processing?.attemptCount || 0) + 1,
         autoAttempts: (row.processing?.autoAttempts || 0) + (automatic ? 1 : 0), lastAttemptAt: new Date().toISOString(), lastError: null, nextAttemptAt: null } });
+      stage = 'audio_validation';
+      if (!row.audio?.diagnostics) {
+        const diagnostics = await EV.analyzeRecordedAudio({ blob: row.audio?.blob, durationMs: row.audio?.durationSeconds * 1000, mediaTrackInfo: row.audio?.track });
+        await checkpoint({ audio: { diagnostics } });
+      }
+      if (!row.audio.diagnostics.valid) throw failure('Áudio sem sinal utilizável.', row.audio.diagnostics.code);
+      await mark('audio_validation', row.audio.diagnostics.status === 'ok' ? 'success' : 'unknown');
       if (!row.transcription?.originalText) {
-        stage = 'upload'; await checkpoint({ status: 'uploading' }); onStage('transcribing');
+        stage = 'transcription';
+        if (navigator.onLine === false) throw failure('Offline', 'NETWORK_OFFLINE', true);
+        await checkpoint({ remoteLogId: null, remoteCompletionToken: null }); await checkpoint({ status: 'uploading' }); onStage('transcribing');
         console.info('[Eden Voice] Enviando gravação pendente', id, 'Tentativa:', row.processing.attemptCount);
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), EV.CONFIG.REQUEST_TIMEOUT_MS);
@@ -62,26 +108,34 @@
         try {
           response = await EV.ApiClient.request({ path: '/transcribe', method: 'POST', recordingId: id,
             fields: { patientContext: JSON.stringify({ patientName: row.patient.name, gender: row.patient.gender, age: row.patient.age, examName: row.exam.name }),
-              audioDurationSeconds: String(row.audio.durationSeconds || 0), recordingStartedAt: row.recording.startedAt, recordingFinishedAt: row.recording.finishedAt } }, { signal: controller.signal });
+              monitoring: JSON.stringify(metadata(row)), audioDurationSeconds: String(row.audio.durationSeconds || 0), recordingStartedAt: row.recording.startedAt, recordingFinishedAt: row.recording.finishedAt } }, { signal: controller.signal });
         } catch (error) {
-          if (error.name === 'AbortError') throw failure('Tempo limite de transcrição excedido.', 'TIMEOUT', true);
+          if (error.name === 'AbortError' || error.code === 'TRANSCRIPTION_TIMEOUT') throw failure('Tempo limite de transcrição excedido.', 'TRANSCRIPTION_TIMEOUT', true);
           if (/context invalidated/i.test(error.message)) { stage = 'context'; throw failure('Extension context invalidated. Recarregue a página; áudio preservado.', 'CONTEXT_INVALIDATED'); }
-          throw failure(error.message, 'NETWORK_ERROR', true);
+          throw failure(error.message, navigator.onLine === false ? 'NETWORK_OFFLINE' : 'NETWORK_ERROR', true);
         } finally { clearTimeout(timeout); }
         stage = 'transcription';
         const data = response.data;
         if (!response.ok || data?.success !== true) {
-          const code = data?.code || data?.error?.code || `HTTP_${response.status}`;
-          throw failure(response.error || data?.error?.message || (typeof data?.error === 'string' ? data.error : 'Falha na transcrição.'), code,
-            ['TRANSCRIPTION_EMPTY', 'HTTP_502', 'HTTP_503', 'HTTP_504', 'HTTP_0'].includes(code));
+          if (data?.logId) await checkpoint({ remoteLogId: data.logId, remoteCompletionToken: data.completionToken || null });
+          stage = data?.errorDetail?.stage || 'transcription';
+          const code = data?.code || data?.error?.code || response.code || (response.status === 0 ? (navigator.onLine === false ? 'NETWORK_OFFLINE' : 'NETWORK_ERROR') : [502, 503, 504].includes(response.status) ? `BACKEND_${response.status}` : `HTTP_${response.status}`);
+          if (code.startsWith('AUTH_')) stage = 'authentication';
+          throw Object.assign(failure(response.error || data?.error?.message || (typeof data?.error === 'string' ? data.error : 'Falha na transcrição.'), code,
+            ['TRANSCRIPTION_EMPTY', 'BACKEND_502', 'BACKEND_503', 'BACKEND_504', 'NETWORK_ERROR', 'NETWORK_OFFLINE', 'TRANSCRIPTION_TIMEOUT'].includes(code)), { technical: { ...data?.errorDetail?.technical, httpStatus: response.status }, timestamp: data?.errorDetail?.timestamp });
         }
         if (typeof data.text !== 'string' || (!data.text.trim() && !data.originalText?.trim())) throw failure('Nenhuma fala foi reconhecida. Resposta do backend sem text válido.', 'TRANSCRIPTION_EMPTY', true);
         // commandProcessor already runs in POST /transcribe. Persist its complete result with the raw text.
         await checkpoint({ status: 'transcribed', transcription: { originalText: data.originalText || data.text, processedText: data.commandProcessing?.success === false ? null : data.text,
           filteredText: data.filteredText, measurementText: data.measurementText, durationMs: Date.now() - Date.parse(row.processing.lastAttemptAt) },
-          filterDetails: data.filterDetails, clinicalFilter: data.clinicalFilter, measurements: data.measurements, pipelineVersion: data.pipelineVersion,
+          filterDetails: data.filterDetails, clinicalFilter: data.clinicalFilter, systemCommands: data.systemCommands, measurements: data.measurements, pipelineVersion: data.pipelineVersion,
           commands: Array.isArray(data.medicalCommands) ? data.medicalCommands : [],
           exam: { ...data.exam, name: row.exam.name }, remoteLogId: data.logId || null, remoteCompletionToken: data.completionToken || null });
+        await mark('transcription');
+        if (data.pipelineVersion === 5) {
+          if (!data.filterDetails?.failed) await mark('clinical_filter');
+          if (!data.filterDetails?.measurementError) await mark('measurements');
+        }
         console.info('[Eden Voice] Checkpoint salvo: transcribed', id);
         if (data.commandProcessing?.success === false) { stage = 'command-processing'; throw failure('Falha ao processar comandos. Transcrição original preservada; reprocessar retoma os comandos localmente.', 'COMMAND_PROCESSING_FAILED'); }
       }
@@ -89,19 +143,26 @@
       if (row.pipelineVersion !== 5 || typeof row.transcription.processedText !== 'string') {
         await checkpoint({ status: 'processing' });
         const details = {};
+        stage = 'clinical_filter';
         const clinical = row.pipelineVersion === 5 && row.clinicalFilter && typeof row.transcription.measurementText === 'string'
           ? { text: row.transcription.measurementText, filteredText: row.transcription.filteredText, clinicalFilter: row.clinicalFilter,
-              filterDetails: row.filterDetails, measurements: row.measurements, pipelineVersion: row.pipelineVersion }
+              filterDetails: row.filterDetails, systemCommands: row.systemCommands, measurements: row.measurements, pipelineVersion: row.pipelineVersion }
           : EV.prepareClinicalDictation(row.transcription.originalText, { examName: row.exam.name }, console,
               row.clinicalFilter && (row.pipelineVersion === 5 || row.clinicalFilter.mode === 'ai') ? { classification: { segments: row.clinicalFilter.segments }, mode: row.clinicalFilter.mode } : {});
+        stage = 'commands';
         const processedText = EV.processMedicalCommands(clinical.text, details, { info() {}, warn() {} }, { examName: row.exam.name });
         if (typeof processedText !== 'string' || (clinical.text.trim() && !processedText.trim())) throw failure('Resultado dos comandos inválido; transcrição preservada.', 'COMMAND_PROCESSING_FAILED');
-        await checkpoint({ pipelineVersion: clinical.pipelineVersion, filterDetails: clinical.filterDetails, clinicalFilter: clinical.clinicalFilter, measurements: clinical.measurements, transcription: { processedText, filteredText: clinical.filteredText, measurementText: clinical.text }, commands: details.commands || [], exam: { ...details.exam, name: row.exam.name } });
+        await checkpoint({ pipelineVersion: clinical.pipelineVersion, filterDetails: clinical.filterDetails, clinicalFilter: clinical.clinicalFilter, systemCommands: clinical.systemCommands, measurements: clinical.measurements, transcription: { processedText, filteredText: clinical.filteredText, measurementText: clinical.text }, commands: details.commands || [], exam: { ...details.exam, name: row.exam.name } });
       }
+      stage = 'clinical_filter';
       if (row.filterDetails?.failed) throw failure('Filtro indisponível. Transcrição preservada para revisão; inserção automática bloqueada.', 'FILTER_FAILED');
+      await mark('clinical_filter');
+      stage = 'measurements';
+      if (row.filterDetails?.measurementError) throw failure('Falha nas medidas.', 'MEASUREMENT_PARSER_ERROR');
+      await mark('measurements'); await mark('commands');
       if (!row.transcription.processedText.trim()) {
         await checkpoint({ status: 'success', processing: { lastError: null, autoRetryable: false }, insertion: { skipped: true, reason: 'NO_REPORT_SEGMENTS' } });
-        await saveLog(row); void report(row, 'success'); return row;
+        await saveLog(row); await report(row, 'success'); return row;
       }
       await checkpoint({ status: 'processing' });
       stage = 'context';
@@ -114,8 +175,10 @@
         if (!valid()) throw failure('O paciente ou exame mudou antes da inserção.', 'CONTEXT_MISMATCH');
         await EV.insertTextIntoEden(row.transcription.processedText, editorContext, valid);
         await checkpoint({ insertion: { success: true, insertedAt: new Date().toISOString(), error: null } });
+        await mark('insertion');
       }
       if (EV.CONFIG.AUTO_SUBMIT && !row.insertion?.submittedAt) {
+        stage = 'eden_submission';
         if (normalize(editorContext.editor?.innerText) !== normalize(row.transcription.processedText)) throw failure('O conteúdo do editor mudou após a inserção. Confira e envie pelo Eden manualmente.', 'INSERTION_UNCONFIRMED');
         // Never automatically repeat a click whose result could have been lost during reload.
         if (row.insertion?.submitStartedAt) throw failure('Envio anterior ao Eden não confirmado. Confira o relatório no Eden manualmente.', 'SUBMIT_UNCONFIRMED');
@@ -129,22 +192,28 @@
       await checkpoint({ status: 'success', processing: { lastError: null, autoRetryable: false } });
       console.info('[Eden Voice] Inserção concluída; gravação marcada como success', id);
       await saveLog(row);
-      void report(row, 'success');
+      await report(row, 'success');
       await EV.AudioStore.cleanupRecordings().catch(() => console.warn('[Eden Voice] Limpeza adiada'));
       return row;
     } catch (error) {
       if (!row) throw error;
+      const requiresAuth = error.code?.startsWith('AUTH_');
+      const offline = ['NETWORK_ERROR', 'NETWORK_OFFLINE'].includes(error.code);
+      if (requiresAuth) stage = 'authentication';
       const detail = structuredError(stage, error);
+      const checkpoints = [...(row.processing?.checkpoints || []), { stage, status: 'failed', code: detail.code, timestamp: detail.timestamp, attempt: row.processing?.attemptCount || 0 }].slice(-100);
       const autoAttempts = row.processing?.autoAttempts || 0;
       const nextAttemptAt = error.retryable && autoAttempts < EV.AUDIO_RETENTION.MAX_AUTO_RETRIES
         ? new Date(Date.now() + (autoAttempts < 2 ? 5000 : 15000)).toISOString() : null;
       try {
-        row = await EV.AudioStore.updateRecording(id, { status: 'failed', processing: { retryCount: (row.processing?.retryCount || 0) + (attempted ? 1 : 0), lastError: detail, autoRetryable: !!error.retryable, nextAttemptAt },
+        row = await EV.AudioStore.updateRecording(id, { status: requiresAuth ? 'auth_required' : offline ? 'pending' : 'failed', processing: { checkpoints, retryCount: (row.processing?.retryCount || 0) + (attempted ? 1 : 0), lastError: detail, autoRetryable: !!error.retryable, nextAttemptAt },
           ...(stage === 'eden-editor' ? { insertion: { error: detail } } : {}) });
       } catch (storageError) { console.error('[Eden Voice] Falha ao salvar checkpoint; Blob original permanece no armazenamento', id); throw storageError; }
       console.warn('[Eden Voice] Falha no processamento; áudio preservado localmente', id, stage, detail.code);
       await saveLog(row);
-      emit(); void report(row, 'error', detail);
+      emit();
+      if (requiresAuth) { window.dispatchEvent(new Event('eden-auth-audio-preserved')); EV.Auth?.require(error.code); }
+      else await report(row, 'error', detail);
       return row;
     } finally {
       if (editorLocked) await EV.AudioStore.release('__eden_editor__').catch(() => {});
@@ -155,9 +224,9 @@
   }
   async function schedule() {
     clearTimeout(timer);
-    if (navigator.onLine === false) return;
+    if (navigator.onLine === false || EV.Auth && EV.Auth.getState().state !== 'authenticated') return;
     const rows = await EV.AudioStore.getRecentRecordings();
-    const next = rows.filter((row) => !processingIds.has(row.id) && ['pending', 'failed'].includes(row.status)
+    const next = rows.filter((row) => (!EV.Auth || row.ownerUserId === EV.Auth.getCurrentUser()?.id) && !processingIds.has(row.id) && ['pending', 'failed'].includes(row.status)
       && (row.status === 'pending' || row.processing?.autoRetryable)
       && (row.processing?.autoAttempts || 0) < EV.AUDIO_RETENTION.MAX_AUTO_RETRIES);
     if (!next.length) return;
@@ -165,7 +234,7 @@
     timer = setTimeout(() => { void processPendingRecordings().catch(() => {}); }, Math.max(100, when - Date.now()));
   }
   async function processPendingRecordings() {
-    if (navigator.onLine === false) return;
+    if (navigator.onLine === false || EV.Auth && EV.Auth.getState().state !== 'authenticated') return;
     for (const row of await EV.AudioStore.getRecentRecordings()) {
       if (row.processing?.nextAttemptAt && Date.parse(row.processing.nextAttemptAt) > Date.now()) continue;
       if (['pending', 'failed'].includes(row.status)) await processRecording(row.id, { automatic: true });
@@ -173,9 +242,9 @@
     await schedule();
   }
   async function initialize() {
-    await EV.AudioStore.recoverInterruptedRecordings(); await EV.AudioStore.cleanupRecordings(); emit(); await schedule();
+    await EV.AudioStore.recoverInterruptedRecordings(); await flushMonitoring(); await EV.AudioStore.cleanupRecordings(); emit(); await schedule();
   }
-  window.addEventListener('online', () => { void processPendingRecordings().catch(() => {}); });
+  window.addEventListener('online', () => { if (!EV.Auth) { void flushMonitoring(); void processPendingRecordings().catch(() => {}); } });
   window.addEventListener('pagehide', () => clearTimeout(timer));
-  EV.RecordingProcessor = { processRecording, processPendingRecordings, initialize, processingIds };
+  EV.RecordingProcessor = { processRecording, processPendingRecordings, flushMonitoring, initialize, processingIds };
 })();

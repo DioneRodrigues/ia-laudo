@@ -51,6 +51,10 @@ export default async function adminRoutes(app, { store, password, sessionSecret,
     securityHeaders(reply);
     return reply.type('text/css; charset=utf-8').send(await readFile(join(publicDir, 'admin.css')));
   });
+  app.get('/admin/errorMessages.js', async (_request, reply) => {
+    securityHeaders(reply);
+    return reply.type('text/javascript; charset=utf-8').send(await readFile(join(publicDir, 'errorMessages.js')));
+  });
   app.get('/admin/app.js', async (_request, reply) => {
     securityHeaders(reply);
     return reply.type('text/javascript; charset=utf-8').send(await readFile(join(publicDir, 'admin.js')));

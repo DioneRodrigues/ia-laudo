@@ -15,7 +15,7 @@
     }
 
     const isAllowedRoute = (method, path) => (method === 'GET' && path === '/medical-commands')
-      || (method === 'POST' && ['/transcribe', '/classify-clinical-segments'].includes(path))
+      || (method === 'POST' && ['/transcribe', '/classify-clinical-segments', '/monitoring'].includes(path))
       || (method === 'POST' && /^\/transcribe\/[0-9a-f-]{36}\/status$/u.test(path));
 
     async function handle(message, sender) {
@@ -42,6 +42,7 @@
         if (path === '/transcribe') {
           const { fields } = message;
           const recording = await getRecording?.(message.recordingId);
+          options.expectedUserId = recording?.ownerUserId;
           const audio = recording?.audio?.blob;
           const audioType = audio?.type.split(';')[0].toLowerCase();
           const extension = audioFormats.get(audioType);
@@ -51,6 +52,7 @@
           const form = new FormData();
           form.append('audio', audio, `laudo.${extension}`);
           for (const key of ['patientContext', 'audioDurationSeconds', 'recordingStartedAt', 'recordingFinishedAt']) form.append(key, fields[key]);
+          if (typeof fields.monitoring === 'string') form.append('monitoring', fields.monitoring);
           options.body = form;
         } else if (message.json !== undefined) {
           options.headers = { 'Content-Type': 'application/json' };
@@ -64,12 +66,12 @@
           const error = response.status === 502
             ? 'O proxy respondeu HTTP 502 (Bad Gateway) sem JSON. Verifique se o backend está ativo e se o proxy aponta para a porta 3001.'
             : `Resposta HTTP inválida do backend (${response.status}).`;
-          return { ok: false, status: response.status, error };
+          return { ok: false, status: response.status, code: [502, 503, 504].includes(response.status) ? `BACKEND_${response.status}` : 'PROXY_ERROR', error };
         }
         return { ok: response.ok, status: response.status, data,
           ...(!response.ok ? { error: typeof data?.error === 'string' ? data.error : `Falha HTTP ${response.status}.` } : {}) };
       } catch (error) {
-        return { ok: false, status: 0, error: error.name === 'AbortError' ? 'Requisição cancelada.' : 'Falha de rede ao acessar o backend pela extensão.' };
+        return { ok: false, status: 0, code: error.name === 'AbortError' ? 'TRANSCRIPTION_TIMEOUT' : 'NETWORK_ERROR', error: error.name === 'AbortError' ? 'Requisição cancelada.' : 'Falha de rede ao acessar o backend pela extensão.' };
       } finally {
         if (activeRequests.get(message.requestId) === controller) activeRequests.delete(message.requestId);
       }

@@ -6,7 +6,7 @@ export function segmentTranscription(text) {
     return { id, text: text.slice(start, end), start, end };
   });
 }
-export const CLASSIFICATION_REASONS = ['report', 'question', 'patient_answer', 'instruction', 'conversation', 'unknown'];
+export const CLASSIFICATION_REASONS = ['report', 'system_command', 'question', 'patient_answer', 'instruction', 'conversation', 'unknown'];
 export function validateClassification(originalSegments, classification, allowedReasons = CLASSIFICATION_REASONS) {
   if (!classification || Object.keys(classification).length !== 1 || !Array.isArray(classification.segments)
     || classification.segments.length !== originalSegments.length) throw new Error('INVALID_CLASSIFICATION');
@@ -14,7 +14,7 @@ export function validateClassification(originalSegments, classification, allowed
   for (const item of classification.segments) {
     if (!item || Object.keys(item).sort().join(',') !== 'id,include,reason' || !Number.isInteger(item.id)
       || !ids.has(item.id) || seen.has(item.id) || typeof item.include !== 'boolean' || !allowedReasons.includes(item.reason)) throw new Error('INVALID_CLASSIFICATION');
-    if (allowedReasons === CLASSIFICATION_REASONS && item.include !== (item.reason === 'report')) throw new Error('INVALID_CLASSIFICATION');
+    if (allowedReasons === CLASSIFICATION_REASONS && item.include !== (['report', 'system_command'].includes(item.reason))) throw new Error('INVALID_CLASSIFICATION');
     seen.add(item.id);
   }
   return classification;

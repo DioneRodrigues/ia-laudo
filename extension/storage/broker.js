@@ -1,6 +1,5 @@
 (() => {
   const EV = globalThis.EdenVoice;
-  const bridge = EdenVoiceApiBridge.createHandler({ apiBaseUrl: EV.CONFIG.API_BASE_URL, extensionId: chrome.runtime.id, getRecording: EV.AudioStore.getRecording });
   const allowed = new Set(['saveRecording', 'getRecording', 'updateRecording', 'deleteRecording', 'getRecentRecordings', 'cleanupRecordings', 'recoverInterruptedRecordings', 'claim', 'release']);
   let connected = false;
   window.addEventListener('message', async (event) => {
@@ -10,11 +9,29 @@
     if (!authorization?.valid || connected) return;
     connected = true;
     const port = event.ports[0];
+    const owners = new Set();
+    const initial = await chrome.runtime.sendMessage({ type: 'eden-voice:auth', action: 'current' });
+    if (initial?.user?.id) owners.add(initial.user.id);
     port.onmessage = async ({ data: { id, method, args } }) => {
       try {
         let result;
-        if (method === 'api') result = await bridge.handle(args[0], { id: chrome.runtime.id });
-        else if (allowed.has(method)) result = await EV.AudioStore[method](...args);
+        if (method === 'api') result = await chrome.runtime.sendMessage(args[0]);
+        else if (allowed.has(method)) {
+          const current = await chrome.runtime.sendMessage({ type: 'eden-voice:auth', action: 'current' });
+          const owner = current?.user?.id;
+          if (owner) owners.add(owner);
+          if (method === 'saveRecording') {
+            // A capture begun before logout may still finish saving on this private channel.
+            if (!owners.has(args[0]?.ownerUserId)) throw new Error('Autenticação necessária para salvar esta gravação.');
+          } else if (['getRecording', 'deleteRecording', 'updateRecording'].includes(method)) {
+            const row = await EV.AudioStore.getRecording(args[0]);
+            const permitted = method === 'updateRecording' && !owner ? owners.has(row?.ownerUserId) : owner && row?.ownerUserId === owner;
+            if (!permitted) throw new Error('Gravação indisponível para esta conta.');
+            if (method === 'updateRecording') { delete args[1].ownerUserId; delete args[1].id; }
+          }
+          result = await EV.AudioStore[method](...args);
+          if (method === 'getRecentRecordings') result = result.filter(row => owner && row.ownerUserId === owner);
+        }
         else throw new Error('Operação não autorizada.');
         // Lists/checkpoint acknowledgements carry metadata only; playback loads a single Blob on demand.
         const metadata = (row) => { if (!row?.audio) return row; const { blob, ...audio } = row.audio; return { ...row, audio }; };

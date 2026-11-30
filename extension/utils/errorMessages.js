@@ -1,0 +1,47 @@
+/* Canonical error contract. The extension copy is checked byte-for-byte by tests. */
+(() => {
+  const messages = {
+    AUTH_REQUIRED: ['Entre novamente', 'Seu áudio foi preservado. Entre novamente para continuar o processamento.'],
+    AUTH_SESSION_EXPIRED: ['Sua sessão expirou', 'Seu áudio foi preservado. Entre novamente para continuar o processamento.'],
+    AUTH_SESSION_REVOKED: ['Sua sessão foi encerrada', 'Seu áudio foi preservado. Entre novamente para continuar o processamento.'],
+    AUTH_USER_DISABLED: ['Usuário inativo', 'Seu áudio foi preservado. Entre em contato com o administrador.'],
+    AUDIO_EMPTY: ['Gravação vazia', 'Nenhum áudio foi capturado. Verifique o microfone e grave novamente.'],
+    AUDIO_TOO_SHORT: ['Gravação muito curta', 'Grave por pelo menos meio segundo antes de finalizar.'],
+    AUDIO_SILENT: ['Nenhuma fala foi detectada', 'A gravação foi concluída, mas não detectamos áudio suficiente. Verifique se o microfone está conectado, selecionado corretamente e sem mudo antes de gravar novamente.'],
+    AUDIO_TRACK_MUTED: ['Microfone sem áudio', 'O microfone selecionado não está enviando som. Verifique se ele está ativado e sem mudo.'],
+    AUDIO_TRACK_ENDED: ['Microfone desconectado', 'A captura do microfone foi interrompida. Verifique a conexão antes de gravar novamente.'],
+    AUDIO_DECODE_FAILED: ['Não foi possível analisar o áudio', 'A análise local não está disponível. Você pode ouvir a gravação e tentar transcrever.'],
+    NETWORK_OFFLINE: ['Sem conexão com a internet', 'O áudio foi preservado localmente. Quando a conexão voltar, você poderá reprocessar a gravação.'],
+    NETWORK_ERROR: ['Não foi possível conectar ao serviço', 'Seu áudio foi preservado e pode ser processado novamente. Verifique a conexão e tente novamente.'],
+    TRANSCRIPTION_TIMEOUT: ['A transcrição demorou demais', 'Seu áudio foi preservado. Tente novamente em instantes.'],
+    TRANSCRIPTION_EMPTY: ['Nenhuma fala foi reconhecida', 'O áudio foi recebido, mas nenhuma fala pôde ser reconhecida. Você pode ouvir a gravação e tentar novamente.'],
+    CLINICAL_FILTER_ERROR: ['Falha no filtro clínico', 'A transcrição foi preservada para revisão. Tente novamente.'],
+    MEASUREMENT_PARSER_ERROR: ['Falha no processamento das medidas', 'A transcrição foi preservada. Revise as medidas antes de continuar.'],
+    EDEN_INSERTION_ERROR: ['Não foi possível inserir o texto no Eden', 'O áudio e a transcrição foram preservados. Confira o exame aberto antes de tentar novamente.'],
+    EDEN_SUBMISSION_ERROR: ['Texto inserido; envio pendente', 'Envie pelo Eden manualmente após conferir o laudo. O áudio e o texto foram preservados.'],
+    CONTEXT_INVALIDATED: ['Recarregue a página', 'A extensão foi atualizada. O áudio permanece salvo; recarregue a página e abra o histórico.'],
+    EDITOR_BUSY: ['Outro ditado está sendo inserido', 'Aguarde a conclusão e tente novamente.'],
+    INSERTION_UNCONFIRMED: ['Confira o texto no Eden', 'O conteúdo do editor mudou. Confira o laudo e envie pelo Eden manualmente.'],
+    SUBMIT_UNCONFIRMED: ['Confira o relatório no Eden', 'O envio anterior não foi confirmado. Confira o relatório antes de reenviar.'],
+    CONTEXT_MISMATCH: ['Confira o paciente e o exame', 'Abra o exame original desta gravação antes de tentar novamente.'],
+    COMMAND_PROCESSING_FAILED: ['Falha nos comandos médicos', 'A transcrição foi preservada. Tente novamente.'],
+    PROCESS_FAILED: ['Não foi possível concluir o processamento', 'Confira o histórico e tente novamente.'],
+  };
+  for (const code of ['BACKEND_502', 'BACKEND_503', 'BACKEND_504', 'PROXY_ERROR']) messages[code] = ['Serviço de transcrição temporariamente indisponível', 'Seu áudio foi preservado e pode ser processado novamente. Tente novamente em instantes.'];
+  function getUserFriendlyError(error = {}) {
+    const [title, message] = messages[error.code] || messages.PROCESS_FAILED;
+    return { title, message };
+  }
+  function createProcessingError(stage, error = {}) {
+    if (!['authentication', 'capture', 'microphone', 'recording', 'storage', 'audio_validation', 'transcription', 'clinical_filter', 'measurements', 'commands', 'command-processing', 'insertion', 'eden-editor', 'eden_submission', 'context', 'recovery'].includes(stage)) stage = 'unknown';
+    const aliases = { HTTP_502: 'BACKEND_502', HTTP_503: 'BACKEND_503', HTTP_504: 'BACKEND_504', TIMEOUT: 'TRANSCRIPTION_TIMEOUT', FILTER_FAILED: 'CLINICAL_FILTER_ERROR', INVALID_BLOB: 'AUDIO_EMPTY' };
+    const code = aliases[error.code] || error.code || (error.name === 'AbortError' ? 'TRANSCRIPTION_TIMEOUT' : stage === 'eden_submission' ? 'EDEN_SUBMISSION_ERROR' : stage === 'eden-editor' || stage === 'insertion' ? 'EDEN_INSERTION_ERROR' : 'PROCESS_FAILED');
+    const friendly = getUserFriendlyError({ code });
+    const technical = {};
+    for (const key of ['httpStatus', 'upstreamStatus']) if (Number.isInteger(error.technical?.[key])) technical[key] = error.technical[key];
+    for (const key of ['upstreamCode', 'requestId']) if (/^[\w.-]{1,100}$/.test(error.technical?.[key] || '')) technical[key] = error.technical[key];
+    return { stage, code, title: friendly.title, userMessage: friendly.message, message: `${friendly.title}. ${friendly.message}`, technical, timestamp: typeof error.timestamp === 'string' && Number.isFinite(Date.parse(error.timestamp)) ? error.timestamp : new Date().toISOString() };
+  }
+  globalThis.EdenVoice ||= {};
+  Object.assign(globalThis.EdenVoice, { getUserFriendlyError, createProcessingError });
+})();

@@ -1,5 +1,11 @@
 (() => {
   const EV = globalThis.EdenVoice ||= {};
+  if (typeof document !== 'undefined' && !location.protocol.startsWith('chrome-extension')) {
+    const call = (action, log) => chrome.runtime.sendMessage({ type: 'eden-voice:logs', action, log });
+    EV.LogStore = { saveLog: log => call('saveLog', log), getLogs: () => call('getLogs'),
+      getLogById: async id => (await call('getLogs')).find(row => row.id === id), clearLogs: () => call('clearLogs') };
+    return;
+  }
   const KEY = "edenVoiceTranscriptionLogs";
   let writes = Promise.resolve();
   const storage = () => globalThis.chrome?.storage?.local;

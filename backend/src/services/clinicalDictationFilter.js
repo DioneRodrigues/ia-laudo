@@ -1,3 +1,4 @@
+import { detectSystemCommands } from './systemCommandDetector.js';
 import { detectMedicalCommands } from './medicalCommandDetector.js';
 import { DICTATION_PATTERNS as P, EXAM_REPORT_TERMS, normalizeClinical } from '../config/clinicalDictation.js';
 import { resolveExamContext } from '../config/examCatalog.js';
@@ -9,6 +10,7 @@ export function filterClinicalDictation(text, context = {}, details = {}) {
   const exam = context.examContext || resolveExamContext(context.examName).id;
   const protectedCommands = context.protectedCommands ?? detectMedicalCommands(text, context).commands;
   const measurementHints = context.measurementHints ?? detectMeasurements(text, context);
+  const systemCommands = context.systemCommands ?? detectSystemCommands(text);
   let cursor = 0;
   const original = text;
   const segments = splitDictation(text).map((text) => {
@@ -29,7 +31,9 @@ export function filterClinicalDictation(text, context = {}, details = {}) {
     if (measurementHint?.strongEvidence) { intent = 'report'; reason = measurementHint.examResolution === 'unresolved' ? 'strong_clinical_measurement' : 'clinical_measurement'; }
     if (confirmed.length) { intent = 'report'; reason = 'medical_command'; }
     else if (commandCandidates.length) { intent = 'unknown'; reason = 'negated_medical_command'; }
-    return { text, ...(measurementHint ? { measurementHint, clinicalScore: measurementHint.clinicalScore, reason } : {}), ...(commandCandidates.length ? { reason, commandCandidates, protectedCommands: confirmed.map((c) => c.id), negated: !confirmed.length } : {}), role: 'unknown', intent, includeInReport: intent === 'report', confidence: intent === 'unknown' ? 0 : 0.95 };
+    const systemCommandCandidates = systemCommands.filter(c => c.start >= start && c.end <= end);
+    if (systemCommandCandidates.length) { intent = 'report'; reason = 'system_command'; }
+    return { text, ...(systemCommandCandidates.length ? { reason, systemCommandCandidates } : {}), ...(measurementHint ? { measurementHint, clinicalScore: measurementHint.clinicalScore, reason } : {}), ...(commandCandidates.length ? { reason, commandCandidates, protectedCommands: confirmed.map((c) => c.id), negated: !confirmed.length } : {}), role: 'unknown', intent, includeInReport: intent === 'report', confidence: intent === 'unknown' ? 0 : 0.95 };
   });
   // Roles describe no biometric identity; future diarization can enrich them.
   const result = { filteredText: segments.filter((s) => s.includeInReport).map((s) => s.text).join(' '), segments };

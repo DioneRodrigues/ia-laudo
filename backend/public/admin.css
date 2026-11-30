@@ -99,3 +99,5 @@ mark.command-highlight { padding: 1px 3px; border-radius: 3px; color: #392e1c; b
 @media (max-width: 900px) { .workspace { grid-template-columns: minmax(270px, .8fr) minmax(0, 1.3fr); } .detail-panel { padding: 17px; } .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 680px) { .topbar { height: 65px; padding: 0 16px; } .brand img { width: 72px; } .brand { gap: 10px; } .brand small { font-size: 9px; } .privacy { display: none; } .shell { width: calc(100% - 28px); margin: 24px auto 48px; } .page-heading { align-items: start; flex-direction: column; } .dashboard-actions { width: 100%; flex-wrap: wrap; } .workspace { grid-template-columns: 1fr; } .list-panel { max-height: 330px; } .detail-panel { min-height: 480px; } .detail-head { flex-wrap: wrap; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+
+.detail-section pre, .error-box pre { white-space: pre-wrap; overflow-wrap: anywhere; }

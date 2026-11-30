@@ -20,7 +20,9 @@
     const transaction = db.transaction('recordings', 'readonly');
     const lookup = transaction.objectStore('recordings').get(rawId);
     lookup.onerror = () => reportError('Falha ao ler o áudio no armazenamento local.');
-    lookup.onsuccess = () => {
+    lookup.onsuccess = async () => {
+      const current = await chrome.runtime.sendMessage({ type: 'eden-voice:auth', action: 'validate' }).catch(() => null);
+      if (!['authenticated', 'offline'].includes(current?.state) || lookup.result?.ownerUserId !== current.user?.id) { reportError('Entre na conta desta gravação para ouvir o áudio.'); return; }
       const blob = lookup.result?.audio?.blob;
       if (!(blob instanceof Blob) || !blob.size) { reportError('O áudio não foi encontrado no armazenamento local.'); return; }
       const type = blob.type || lookup.result.audio.mimeType || 'audio/webm';
@@ -38,6 +40,13 @@
     reportError(code === 3 ? 'O Chrome não conseguiu decodificar este áudio.'
       : code === 4 ? 'O formato deste áudio não é suportado pelo player da extensão.'
         : 'Falha ao ler o áudio do armazenamento local.');
+  });
+  chrome.runtime.onMessage.addListener(message => {
+    if (message?.type === 'eden-voice:auth-state' && !['authenticated', 'offline'].includes(message.snapshot?.state)) {
+      audio.pause(); audio.removeAttribute('src'); audio.load();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      reportError('Entre novamente para ouvir o áudio.');
+    }
   });
   window.addEventListener('pagehide', () => {
     audio.pause(); audio.removeAttribute('src'); audio.load();

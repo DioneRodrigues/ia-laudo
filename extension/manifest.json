@@ -3,14 +3,22 @@
   "name": "Eden Voice Transcriber",
   "version": "0.9.6",
   "description": "Grava um ditado, transcreve e insere o texto no Eden AI.",
-  "permissions": ["storage"],
-  "host_permissions": ["http://10.33.0.7/*", "https://10.33.0.7/*"],
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "http://10.33.0.7/*",
+    "https://10.33.0.7/*",
+    "http://0.0.0.0/*"
+  ],
   "background": {
     "service_worker": "background/serviceWorker.js"
   },
   "content_scripts": [
     {
-      "matches": ["https://pacs.evacenter.com/*"],
+      "matches": [
+        "https://pacs.evacenter.com/*"
+      ],
       "js": [
         "content/config.js",
         "content/logConfig.js",
@@ -19,17 +27,22 @@
         "storage/audioStoreClient.js",
         "content/patientContext.js",
         "content/monitoring.js",
+        "utils/errorMessages.js",
+        "services/audioDiagnostics.js",
         "content/recorder.js",
         "content/edenEditor.js",
         "content/edenControls.js",
         "content/medicalCommandCatalog.js",
+        "content/authService.js",
         "content/apiClient.js",
         "services/commandProcessor.generated.js",
         "services/recordingProcessor.js",
         "content/ui.js",
         "content/content.js"
       ],
-      "css": ["styles/content.css"],
+      "css": [
+        "styles/content.css"
+      ],
       "run_at": "document_idle"
     }
   ],
@@ -40,7 +53,9 @@
         "storage/broker.html",
         "storage/player.html"
       ],
-      "matches": ["https://pacs.evacenter.com/*"]
+      "matches": [
+        "https://pacs.evacenter.com/*"
+      ]
     }
   ]
 }

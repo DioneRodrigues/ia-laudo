@@ -397,3 +397,7 @@ CLINICAL_FILTER_MODEL=gpt-4o-mini
 ```
 
 A chave `OPENAI_API_KEY` existente permanece apenas no backend. Falhas/timeout acionam o filtro determinístico atual, e o histórico identifica o modo usado. Retries do editor reutilizam a classificação persistida. Consulte [fluxo, segurança e testes](docs/CLINICAL_DICTATION.md).
+
+## Fundação multiusuário — FASE 1
+
+PostgreSQL/Prisma é opcional nesta fase e não altera o ditado legado. Instruções de instalação, migration, bootstrap ADMIN, health check, testes, backup e rollback: [docs/database-phase-1.md](docs/database-phase-1.md).

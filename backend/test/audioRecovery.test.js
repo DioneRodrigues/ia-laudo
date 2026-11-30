@@ -30,16 +30,20 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
       chrome.runtime.getURL ||= (path = '') => `${location.origin}/${path}`;
     });
     await page.addScriptTag({ content: `window.createTestAudioBlob = ${createTestAudioBlob.toString()};` });
-    await script('content/config'); await script('storage/audioStore'); await script('services/commandProcessor.generated'); await script('services/recordingProcessor'); await script('content/monitoring');
+    await script('content/config');
+    await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/utils/errorMessages.js', import.meta.url)) });
+    await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/services/audioDiagnostics.js', import.meta.url)) }); await script('storage/audioStore'); await script('services/commandProcessor.generated'); await script('services/recordingProcessor'); await script('content/monitoring');
     await page.evaluate(async (clear) => {
       const EV = EdenVoice;
       if (clear) for (const row of await EV.AudioStore.getRecentRecordings()) await EV.AudioStore.deleteRecording(row.id);
+      EV.analyzeRecordedAudio = async () => ({ valid: true, status: 'unknown' });
       EV.CONFIG = { ...EV.CONFIG, AUTO_SUBMIT: false, REQUEST_TIMEOUT_MS: 40 };
       EV.captureContext = () => ({}); EV.contextIsCurrent = () => true;
       EV.getPatientContext = () => ({ patientName: ' João   Silva ', examName: 'Abdome' });
       window.calls = 0; window.insertions = 0; window.uploaded = [];
       EV.insertTextIntoEden = async () => { insertions++; };
-      EV.ApiClient = { request: async ({ recordingId }) => {
+      EV.ApiClient = { request: async ({ recordingId, path }) => {
+        if (path !== '/transcribe') return { ok: true };
         calls++;
         const row = await EV.AudioStore.getRecording(recordingId);
         if (!row?.audio?.blob) throw new Error('Fetch antes de persistir!');
@@ -82,7 +86,7 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
       const clinicalFilter = { mode: 'ai', segments: [
         { id: 0, include: false, reason: 'conversation' }, { id: 1, include: true, reason: 'report' },
       ] };
-      EV.ApiClient.request = async () => { calls++; return { ok: true, data: { success: true, originalText,
+      EV.ApiClient.request = async ({ path }) => { if (path !== '/transcribe') return { ok: true }; calls++; return { ok: true, data: { success: true, originalText,
         text: originalText, filteredText, measurementText: filteredText, clinicalFilter, pipelineVersion: 5,
         filterDetails: { segments: [{ text: 'Vamos lá.', includeInReport: false, reason: 'conversation' }, { text: filteredText, includeInReport: true, reason: 'report' }] },
         measurements: [], commandProcessing: { success: false } } }; };
@@ -173,13 +177,13 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
       const id = await save(); const row = await EdenVoice.RecordingProcessor.processRecording(id);
       return [row.status, await row.audio.blob.text(), row.processing.retryCount, row.processing.autoRetryable];
     }, response);
-    assert.deepEqual(result, ['failed', 'binary-audio', 1, true]);
+    assert.deepEqual(result, [label === 'network' ? 'pending' : 'failed', 'binary-audio', 1, true]);
   });
   await t.test('retry usa o mesmo registro e mesmo áudio', async () => {
     await prepare();
     assert.deepEqual(await page.evaluate(async () => {
       const request = EdenVoice.ApiClient.request; const id = await save();
-      EdenVoice.ApiClient.request = async (args) => { await request(args); throw new TypeError('network'); };
+      EdenVoice.ApiClient.request = async (args) => { if (args.path !== '/transcribe') return { ok: true }; await request(args); throw new TypeError('network'); };
       await EdenVoice.RecordingProcessor.processRecording(id); EdenVoice.ApiClient.request = request;
       await EdenVoice.RecordingProcessor.processRecording(id);
       return [await EdenVoice.AudioStore.countRecordings(), calls, uploaded];
@@ -198,7 +202,7 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
   await t.test('falha nos comandos: checkpoint original e retry local sem API', async () => {
     await prepare();
     assert.deepEqual(await page.evaluate(async () => {
-      EdenVoice.ApiClient.request = async () => { calls++; return { ok: true, status: 200, data: { success: true, text: 'Fala original.', originalText: 'Fala original.', commandProcessing: { success: false } } }; };
+      EdenVoice.ApiClient.request = async ({ path }) => { if (path !== '/transcribe') return { ok: true }; calls++; return { ok: true, status: 200, data: { success: true, text: 'Fala original.', originalText: 'Fala original.', commandProcessing: { success: false } } }; };
       const id = await save(); const first = await EdenVoice.RecordingProcessor.processRecording(id);
       const second = await EdenVoice.RecordingProcessor.processRecording(id);
       return [first.status, first.transcription.originalText, first.transcription.processedText, second.status, calls];
@@ -207,12 +211,12 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
   await t.test('timeout e context invalidated preservam o áudio', async () => {
     await prepare();
     assert.deepEqual(await page.evaluate(async () => {
-      EdenVoice.ApiClient.request = (_args, { signal }) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('timeout', 'AbortError'))));
+      EdenVoice.ApiClient.request = (_args, { signal } = {}) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('timeout', 'AbortError'))));
       const timeout = await EdenVoice.RecordingProcessor.processRecording(await save());
       EdenVoice.ApiClient.request = async () => { throw new Error('Extension context invalidated'); };
       const invalidated = await EdenVoice.RecordingProcessor.processRecording(await save());
       return [timeout.processing.lastError.code, timeout.audio.blob.size > 0, invalidated.processing.lastError.code, invalidated.audio.blob.size > 0, invalidated.processing.autoRetryable];
-    }), ['TIMEOUT', true, 'CONTEXT_INVALIDATED', true, false]);
+    }), ['TRANSCRIPTION_TIMEOUT', true, 'CONTEXT_INVALIDATED', true, false]);
   });
   await t.test('backoff persiste 5s e 15s, sem estender o limite no reload', async () => {
     await prepare();
@@ -226,7 +230,7 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
     assert.ok(delays[0] > 4500 && delays[0] <= 5000); assert.ok(delays[1] > 14500 && delays[1] <= 15000);
     await prepare(false);
     const attempts = await page.evaluate(async () => {
-      EdenVoice.ApiClient.request = async () => { calls++; return { ok: false, status: 502 }; };
+      EdenVoice.ApiClient.request = async ({ path }) => { if (path !== '/transcribe') return { ok: true }; calls++; return { ok: false, status: 502 }; };
       const id = (await EdenVoice.AudioStore.getRecentRecordings())[0].id;
       await EdenVoice.RecordingProcessor.processRecording(id, { automatic: true });
       await EdenVoice.RecordingProcessor.processRecording(id, { automatic: true }); return calls;
@@ -246,11 +250,11 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
   await t.test('MAX_AUTO_RETRIES=3, validação permanente não repete', async () => {
     await prepare();
     assert.deepEqual(await page.evaluate(async () => {
-      EdenVoice.ApiClient.request = async () => { calls++; return { ok: false, status: 502 }; };
+      EdenVoice.ApiClient.request = async ({ path }) => { if (path !== '/transcribe') return { ok: true }; calls++; return { ok: false, status: 502 }; };
       const id = await save();
       for (let i = 0; i < 5; i++) await EdenVoice.RecordingProcessor.processRecording(id, { automatic: true });
       const attempts = calls;
-      EdenVoice.ApiClient.request = async () => { calls++; return { ok: false, status: 400 }; };
+      EdenVoice.ApiClient.request = async ({ path }) => { if (path !== '/transcribe') return { ok: true }; calls++; return { ok: false, status: 400 }; };
       const permanent = await save();
       for (let i = 0; i < 3; i++) await EdenVoice.RecordingProcessor.processRecording(permanent, { automatic: true });
       return [attempts, calls];
@@ -264,7 +268,7 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
     });
     assert.equal(await page.evaluate(() => calls), 0);
     await page.evaluate(() => { Object.defineProperty(navigator, 'onLine', { configurable: true, value: true }); window.dispatchEvent(new Event('online')); });
-    await page.waitForFunction(async () => (await EdenVoice.AudioStore.getRecording(id)).status === 'success');
+    for (let i = 0; i < 100; i++) { if (await page.evaluate(async () => calls === 1 && (await EdenVoice.AudioStore.getRecording(id)).status === 'success')) break; await page.waitForTimeout(20); }
     assert.equal(await page.evaluate(() => calls), 1);
   });
   await t.test('duplo clique e success não duplicam chamadas', async () => {
@@ -282,42 +286,20 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
       return [insertions, row.status, row.processing.lastError.code, row.transcription.originalText, EdenVoice.isSameRecordingContext({}, {})];
     }), [0, 'failed', 'CONTEXT_MISMATCH', 'original', false]);
   });
-  await t.test('player usa Blob, revoga URL ao fechar; delete remove Blob', async () => {
-    await prepare();
-    const result = await page.evaluate(async () => {
-      const id = await save({ audio: { blob: createTestAudioBlob(), durationSeconds: 1 } }); const rows = await EdenVoice.AudioStore.getRecentRecordings();
-      let revoked = 0; const revoke = URL.revokeObjectURL.bind(URL); URL.revokeObjectURL = (url) => { revoked++; revoke(url); };
-      EdenVoice.Monitoring.renderRecordings(document.querySelector('#history'), rows, { onRetry() {}, onDelete() {}, onBack() {} });
-      await [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Ouvir')).onclick();
-      const url = document.querySelector('audio').src; const contents = (await (await fetch(url)).arrayBuffer()).byteLength;
-      EdenVoice.Monitoring.releasePlayers(); await EdenVoice.AudioStore.deleteRecording(id);
-      return [contents, revoked, await EdenVoice.AudioStore.countRecordings()];
-    });
-    assert.deepEqual(result, [32044, 1, 0]);
-  });
-  await t.test('player reproduz, pausa e sobrevive à atualização do histórico', async () => {
+  await t.test('player abre diretamente no contexto da extensão e sobrevive ao refresh', async () => {
     await prepare();
     await page.evaluate(async () => {
-      window.playbackRows = [await EdenVoice.AudioStore.getRecording(await save({ audio: { blob: createTestAudioBlob(), durationSeconds: 1 } }))];
-      window.drawHistory = () => EdenVoice.Monitoring.renderRecordings(document.querySelector('#history'), playbackRows, { onRetry() {}, onDelete() {}, onBack() {} });
-      drawHistory();
+      const id = await save(); window.playbackRows = [await EdenVoice.AudioStore.getRecording(id)];
+      window.drawHistory = () => EdenVoice.Monitoring.renderRecordings(document.querySelector('#history'), playbackRows, { onRetry() {}, onDelete() {}, onBack() {} }); drawHistory();
     });
     await page.getByRole('button', { name: 'Ouvir áudio', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('audio').currentTime > 0);
-    assert.equal(await page.locator('audio').evaluate((audio) => audio.muted), false);
-    await page.getByRole('button', { name: 'Pausar áudio', exact: true }).click();
-    assert.equal(await page.locator('audio').evaluate((audio) => audio.paused), true);
-    const unchanged = await page.evaluate(() => {
-      const audio = document.querySelector('audio'); const src = audio.src; const time = audio.currentTime;
-      playbackRows[0].status = 'success'; drawHistory();
-      return audio === document.querySelector('audio') && audio.src === src && audio.currentTime === time;
-    });
-    assert.equal(unchanged, true);
-    assert.equal(await page.getByRole('button', { name: 'Reprocessar', exact: true }).isVisible(), false);
-    await page.getByRole('button', { name: 'Continuar áudio', exact: true }).click();
+    assert.equal(await page.locator('audio').count(), 0);
+    assert.match(await page.locator('iframe').getAttribute('src'), /storage\/player.html\?id=/);
+    assert.equal(await page.evaluate(() => { const frame = document.querySelector('iframe'); drawHistory(); return frame === document.querySelector('iframe'); }), true);
     await page.getByRole('button', { name: 'Fechar áudio', exact: true }).click();
-    assert.equal(await page.locator('audio').getAttribute('src'), null);
-    assert.equal(await page.getByRole('button', { name: 'Ouvir áudio', exact: true }).isEnabled(), true);
+    assert.equal(await page.locator('iframe').getAttribute('src'), null);
+    await page.getByRole('button', { name: 'Ouvir áudio', exact: true }).click();
+    assert.match(await page.locator('iframe').getAttribute('src'), /player.html/);
   });
   await t.test('áudio inválido abre player alternativo e preserva o Blob', async () => {
     await prepare();

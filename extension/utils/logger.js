@@ -17,10 +17,19 @@
     const zone = `${sign}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}${zone}`;
   };
+  const sanitize = (value, depth = 0) => {
+    if (depth > 5) return '[omitido]';
+    if (typeof value === 'string') return /authorization|bearer|sessionToken|tokenHash|password/i.test(value) ? '[dado sensível omitido]' : value;
+    if (value instanceof Error) return { name: value.name };
+    if (Array.isArray(value)) return value.map(item => sanitize(item, depth + 1));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) =>
+      [key, /authorization|token|password/i.test(key) ? '[omitido]' : sanitize(item, depth + 1)]));
+    return value;
+  };
   const write = (method, message, ...details) => {
     const { date, time } = parts(new Date());
     const level = method === "warn" ? "WARN: " : method === "error" ? "ERROR: " : "";
-    console[method](`[${date} ${time}] [Eden Voice] ${level}${message}`, ...details);
+    console[method](`[${date} ${time}] [Eden Voice] ${level}${sanitize(message)}`, ...details.map(value => sanitize(value)));
   };
   EV.Logger = Object.freeze({
     info: (message, ...details) => write("info", message, ...details),

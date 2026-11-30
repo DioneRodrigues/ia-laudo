@@ -1,3 +1,6 @@
+import { sanitizeMonitoring, sanitizePipeline, createProcessingError } from './monitoringMetadata.js';
+import { MEDICAL_COMMANDS } from './commandProcessor.js';
+import { MEASUREMENT_RULES } from '../config/clinicalDictation.js';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 export const MAX_LOG_ENTRIES = 100;
@@ -21,13 +24,36 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
     return a.length === b.length && timingSafeEqual(a, b);
   };
 
+  const mergeMetadata = (log, input) => {
+    const metadata = sanitizeMonitoring(input);
+    if (metadata.recordingId) log.recordingId = metadata.recordingId;
+    log.audio = { ...log.audio, ...Object.fromEntries(Object.entries(metadata.audio).filter(([, v]) => v !== undefined)) };
+    if (input?.processing) log.processing = metadata.processing;
+    if (input?.insertion) log.insertion = metadata.insertion;
+  };
   return Object.freeze({
-    begin({ patient, exam, audio, recordingStartedAt, recordingFinishedAt }) {
+    checkpoint(id, stage, status = 'success', code) { const log = get(id); if (!log) return; log.processing ||= {}; log.processing.checkpoints = [...(log.processing.checkpoints || []), { stage, status, code, timestamp: new Date().toISOString(), attempt: log.processing.attemptCount || 1 }].slice(-100); },
+    rotateCompletionToken(id) { const token = randomBytes(32).toString('base64url'); completionTokens.set(id, token); return token; },
+    metadata(id, input) { const log = get(id); if (log) mergeMetadata(log, input); },
+    isOwner(id, userId) { return get(id)?.doctorUserId === userId; },
+    receive(input, doctor) {
+      const existing = logs.find(log => log.eventId === input.eventId && log.doctorUserId === (doctor?.id || null));
+      if (existing) return existing.id;
+      const { id } = this.begin({ doctor, patient: { patientName: input.patient?.name, gender: input.patient?.gender, age: input.patient?.age }, exam: input.exam, audio: input.audio, recordingStartedAt: input.timestamp });
+      const log = get(id); mergeMetadata(log, input);
+      log.eventId = safeString(input.eventId, 180);
+      log.status = input.status === 'success' ? 'success' : 'error';
+      log.error = input.error ? createProcessingError(input.error.stage, input.error) : null;
+      completionTokens.delete(id);
+      return id;
+    },
+    begin({ doctor, patient, exam, audio, recordingStartedAt, recordingFinishedAt }) {
       const id = randomUUID();
       const token = randomBytes(32).toString('base64url');
       const now = new Date().toISOString();
       const log = {
         id,
+        doctorUserId: doctor?.id || null, doctorName: doctor?.name || null, doctorLogin: doctor?.login || null,
         timestamp: safeDate(recordingStartedAt) || now,
         date: null,
         time: null,
@@ -61,14 +87,20 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
       trim();
       return { id, token };
     },
-    addTranscript(id, { originalText, filteredText, filterDetails, clinicalFilter, measurements, finalText, commands, durationMs }) {
+    addTranscript(id, { originalText, filteredText, filterDetails, clinicalFilter, systemCommands, measurements, finalText, commands, durationMs }) {
       const log = get(id);
       if (!log) return false;
       log.transcription.originalText = safeString(originalText) || '';
       log.transcription.filteredText = filteredText;
       log.filterDetails = filterDetails;
       log.clinicalFilter = clinicalFilter;
-      log.measurements = measurements;
+      log.systemCommands = systemCommands || [];
+      log.measurements = (measurements || []).map(m => {
+        const rule = MEASUREMENT_RULES[m.structure?.replace(/_(direito|esquerdo)$/, '')];
+        return { ...m, calculation: { calculated: Number.isFinite(m.volume), formula: rule?.formula || null, factor: rule?.factor ?? null,
+          inputValues: m.values, inputUnit: m.unit, result: m.volume ?? null, unit: m.volumeUnit || null,
+          reason: Number.isFinite(m.volume) ? null : !rule?.calculateVolume ? 'regra não habilitada' : m.values?.length !== 3 ? 'dimensões insuficientes' : 'contexto, unidade ou dimensões não elegíveis' } };
+      });
       log.transcription.finishedAt = new Date().toISOString();
       log.transcription.durationMs = Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : 0;
       log.commands = Array.isArray(commands) ? commands.slice(0, 1000).map((command) => ({
@@ -76,32 +108,37 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
         label: safeString(command?.label, 1000) || '',
         alias: safeString(command?.alias, 1000) || '',
         detectedText: safeString(command?.detectedText, 5000) || '',
+        negated: command?.negated ?? false, execute: command?.execute ?? true,
         replacement: safeString(command?.replacement, 30000) || '',
       })) : [];
+      log.commandCandidates = (filterDetails?.commandCandidates || []).map(candidate => ({ ...candidate, execute: log.commands.some(c => c.id === candidate.id && c.detectedText === candidate.detectedText) && !candidate.negated, replacement: MEDICAL_COMMANDS.find(c => c.id === candidate.id)?.replacement || '' }));
       log.finalText = safeString(finalText) || '';
       log.status = 'processing';
       return true;
     },
-    finish(id, token, { status, error } = {}) {
+    finish(id, token, { status, error, metadata, pipeline } = {}) {
       const log = get(id);
       const expected = completionTokens.get(id);
       if (!log || !tokenMatches(expected, token) || !['success', 'error'].includes(status)) return false;
+      const clinical = sanitizePipeline(pipeline);
+      if (clinical) {
+        // Retain server-only classifier diagnostics when synchronizing a local retry.
+        clinical.clinicalFilter = clinical.clinicalFilter ? { ...log.clinicalFilter, ...clinical.clinicalFilter } : log.clinicalFilter;
+        this.addTranscript(id, clinical);
+      }
       log.status = status;
-      log.error = status === 'error' ? {
-        stage: safeString(error?.stage, 100) || 'transcription',
-        message: safeString(error?.message, 4000) || 'Falha na operação.',
-      } : null;
+      if (metadata) mergeMetadata(log, metadata);
+      log.error = status === 'error' ? createProcessingError(error?.stage || 'transcription', error) : null;
       completionTokens.delete(id);
       return true;
     },
-    fail(id, stage, message, durationMs) {
+    fail(id, stage, message, durationMs, detail) {
       const log = get(id);
       if (!log) return false;
       log.status = 'error';
       log.transcription.finishedAt = new Date().toISOString();
       if (Number.isFinite(durationMs)) log.transcription.durationMs = Math.max(0, Math.round(durationMs));
-      log.error = { stage: safeString(stage, 100) || 'transcription', message: safeString(message, 4000) || 'Falha na operação.' };
-      completionTokens.delete(id);
+      log.error = createProcessingError(stage || 'transcription', detail || {});
       return true;
     },
     list() { return structuredClone(logs); },

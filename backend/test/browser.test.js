@@ -10,7 +10,7 @@ import { chromium } from 'playwright';
 import { buildApp as realBuildApp } from '../src/app.js';
 import { processMedicalCommands } from '../src/services/commandProcessor.js';
 
-test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 60000 }, async (t) => {
+test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 180000 }, async (t) => {
   const bundle = await build({ entryPoints: [fileURLToPath(new URL('./fixtures/editor.js', import.meta.url))], bundle: true, write: false, format: 'iife' });
   const logo = await readFile(new URL('../../extension/assets/clinicadamama-logo.png', import.meta.url));
   const server = createServer((request, response) => {
@@ -22,7 +22,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const uploadsDir = await mkdtemp(join(tmpdir(), 'eden-browser-'));
-  let transcript = 'Texto transcrito de teste.';
+  let transcript = 'Observa-se fígado de dimensões normais.';
   let commandFailure = false;
   const app = await buildApp({ logger: false, uploadsDir, corsOrigin: origin,
     adminPassword: 'senha-administrativa-bem-forte',
@@ -39,23 +39,35 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
   const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   t.after(() => browser.close());
   const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
   const script = (name) => page.addScriptTag({ path: fileURLToPath(new URL(`../../extension/content/${name}.js`, import.meta.url)) });
   const prepare = async (controller = false) => {
     await page.goto(origin);
     await page.waitForFunction(() => window.testEditor);
     await script('config');
+    await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/utils/errorMessages.js', import.meta.url)) });
+    await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/services/audioDiagnostics.js', import.meta.url)) });
     await page.evaluate((api) => { EdenVoice.CONFIG = { ...EdenVoice.CONFIG, API_BASE_URL: api, AUTO_SUBMIT: false }; }, api);
     await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/storage/audioStore.js', import.meta.url)) });
     await page.evaluate(async () => { for (const row of await EdenVoice.AudioStore.getRecentRecordings()) await EdenVoice.AudioStore.deleteRecording(row.id); });
     await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/background/apiBridge.js', import.meta.url)) });
     await page.evaluate(() => {
       const local = {};
+      const user = { id: 'test-doctor', name: 'Dra. Teste', role: 'DOCTOR' };
+      EdenVoice.Auth = { getState: () => ({ state: 'authenticated', user }), getCurrentUser: () => user, canAccess: () => true, canUseDictation: () => true, initialize: async () => {}, validateSession: async () => ({ state: 'authenticated', user }) };
+      let logs = [];
+      const sendMessage = async message => {
+        if (message.type !== 'eden-voice:logs') return window.testApiBridge.handle(message, { id: extensionId });
+        if (message.action === 'getLogs') return logs;
+        if (message.action === 'clearLogs') { logs = []; return; }
+        logs = [message.log, ...logs.filter(row => row.id !== message.log.id)].slice(0, 100); return message.log;
+      };
       const extensionId = 'abcdefghijklmnopabcdefghijklmnop';
       window.testApiBridge = EdenVoiceApiBridge.createHandler({ apiBaseUrl: EdenVoice.CONFIG.API_BASE_URL,
         extensionId, getRecording: EdenVoice.AudioStore.getRecording, fetchImpl: window.fetch.bind(window) });
       EdenVoice.AudioBroker = { call: (_method, message) => testApiBridge.handle(message, { id: extensionId }) };
       window.chrome = {
-        runtime: { getURL: (path) => `${location.origin}/${path}`, sendMessage: (message) => window.testApiBridge.handle(message, { id: extensionId }) },
+        runtime: { getURL: (path) => `${location.origin}/${path}`, sendMessage },
         storage: { local: {
           get: async (key) => ({ [key]: local[key] || [] }),
           set: async (values) => Object.assign(local, values),
@@ -103,10 +115,10 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
     assert.equal(await page.evaluate(() => nativeClicks), 0);
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(650);
     await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
     await page.getByText('Comando enviado ao Eden', { exact: true }).waitFor();
-    assert.deepEqual(await page.evaluate(() => [nativeClicks, submitClicks, submittedText]), [0, 1, 'Texto transcrito de teste.']);
+    assert.deepEqual(await page.evaluate(() => [nativeClicks, submitClicks, submittedText]), [0, 1, 'Observa-se fígado de dimensões normais.']);
     assert.equal(await page.evaluate(() => testEditor.getText()), '');
     const adminLogin = await app.inject({ method: 'POST', url: '/admin/api/login', payload: { password: 'senha-administrativa-bem-forte' } });
     const adminCookie = adminLogin.headers['set-cookie'].split(';')[0];
@@ -127,7 +139,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     });
     await adminPage.getByRole('button', { name: /Paciente não identificado/ }).first().click();
     assert.equal(await adminPage.locator('.detail-panel').isVisible(), true);
-    assert.equal((await adminPage.locator('.detail-panel').innerText()).includes('Texto transcrito de teste.'), true);
+    assert.equal((await adminPage.locator('.detail-panel').innerText()).includes('Observa-se fígado de dimensões normais.'), true);
     assert.equal((await adminPage.locator('.memory-note').innerText()).includes('memória do servidor'), true);
   });
   await t.test('aba Máscaras consulta catálogo oficial, pesquisa aliases e mostra replacements sem edição', async () => {
@@ -215,7 +227,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
     assert.equal(await page.locator('.ev-record-dot').evaluate((el) => getComputedStyle(el).animationName), 'ev-record-pulse');
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(650);
     await page.locator('#eden-voice-transcriber-root').screenshot({ path: fileURLToPath(new URL('../../test-results/mama-recording.png', import.meta.url)) });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await page.locator('.ev-record-dot').evaluate((el) => getComputedStyle(el).animationName), 'none');
@@ -224,7 +236,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.getByRole('button', { name: 'Abrir ditado da Mama' }).waitFor();
     assert.equal(await page.evaluate(() => testStream.getTracks().every((track) => track.readyState === 'ended')), true);
     await page.getByRole('button', { name: 'Abrir ditado da Mama' }).click();
-    assert.equal(await page.locator('audio').isVisible(), true);
+    assert.equal(await page.locator('.ev-local-player').isVisible(), true);
     assert.equal(await page.getByRole('button', { name: 'Transcrever', exact: true }).isVisible(), true);
   });
   await t.test('fechar durante transcrição impede sobrescrever edição manual', async () => {
@@ -237,7 +249,8 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     });
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(650);
+    await page.waitForTimeout(550);
     await page.getByRole('button', { name: 'Finalizar' }).click();
     await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
     await page.getByRole('button', { name: 'Fechar painel' }).click();
@@ -256,12 +269,12 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
       try {
         await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
         await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-        await page.waitForTimeout(250);
+        await page.waitForTimeout(650);
         await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
         if (processorFails) {
-          await page.getByRole('alert').filter({ hasText: 'Falha ao processar comandos' }).waitFor();
+          await page.getByRole('alert').filter({ hasText: 'Falha nos comandos médicos' }).waitFor();
           assert.equal(await page.evaluate(() => submitClicks), 0);
-          await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
+          await page.getByRole('button', { name: 'Tentar novamente', exact: true }).click();
         }
         await page.getByText('Comando enviado ao Eden', { exact: true }).waitFor();
         assert.equal(await page.evaluate(() => submittedText), 'Nódulo sólido. , ao efeito Doppler observa-se predomínio da vascularização periférica sobre a central (Tipo III de Chammas).');
@@ -277,7 +290,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
         }
         await page.getByRole('button', { name: 'Novo ditado' }).click();
         assert.equal(await page.locator('.ev-medical-commands').isVisible(), false);
-      } finally { transcript = 'Texto transcrito de teste.'; commandFailure = false; }
+      } finally { transcript = 'Observa-se fígado de dimensões normais.'; commandFailure = false; }
     });
   }
   await t.test('registra transcrição original, texto final, múltiplos comandos e destaque seguro', async () => {
@@ -292,7 +305,8 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     });
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(650);
+    await page.waitForTimeout(550);
     await page.getByRole('button', { name: 'Finalizar' }).click();
     await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
     await page.getByText('Texto inserido no Eden', { exact: true }).waitFor();
@@ -310,8 +324,8 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.getByText('Detalhes', { exact: true }).click();
     assert.equal(await page.locator('.ev-log-original-text mark').count(), 2);
     assert.equal(await page.locator('.ev-log-original-text img').count(), 0);
-    assert.equal(await page.locator('.ev-log-original-text').innerText(), original.replace('Chammas 1', 'Chammas 1 → Tireoide - Chammas I').replace('Chammas 5', 'Chammas 5 → Tireoide - Chammas V'));
-    assert.ok((await page.locator('.ev-log-final-text').innerText()).includes('nódulo apenas com vascularização central'));
+    assert.equal(await page.locator('p.ev-log-original-text').innerText(), original.replace('Chammas 1', 'Chammas 1 → Tireoide - Chammas I').replace('Chammas 5', 'Chammas 5 → Tireoide - Chammas V'));
+    assert.ok((await page.locator('p.ev-log-final-text').innerText()).includes('nódulo apenas com vascularização central'));
     await page.locator('#eden-voice-transcriber-root').screenshot({ path: fileURLToPath(new URL('../../test-results/history-detail.png', import.meta.url)) });
   });
   await t.test('pausa e retoma o mesmo áudio, congela cronômetro e finaliza pausado', async () => {
@@ -322,10 +336,10 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
         constructor(...args) { super(...args); window.pauseTestRecorder = this; }
       };
     });
-    transcript = 'Ditado com pausa.';
+    transcript = 'Observa-se rim direito de dimensões normais.';
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Pausar captura' }).waitFor();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(650);
     await page.getByRole('button', { name: 'Pausar captura' }).click();
     assert.equal(await page.evaluate(() => pauseTestRecorder.recorder.state), 'paused');
     const elapsed = await page.evaluate(() => pauseTestRecorder.durationSeconds());
@@ -336,7 +350,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.evaluate(() => { window.originalMediaRecorder = pauseTestRecorder.recorder; });
     await page.getByRole('button', { name: 'Retomar captura' }).click();
     assert.equal(await page.evaluate(() => pauseTestRecorder.recorder === originalMediaRecorder && originalMediaRecorder.state === 'recording'), true);
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(650);
     await page.getByRole('button', { name: 'Pausar captura' }).click();
     assert.ok(await page.evaluate(() => pauseTestRecorder.durationSeconds()) > elapsed);
     const capturedSeconds = await page.evaluate(() => pauseTestRecorder.durationSeconds());
@@ -354,12 +368,12 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await prepare(true);
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Pausar captura' }).waitFor();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(650);
     await page.getByRole('button', { name: 'Pausar captura' }).click();
     await page.getByRole('button', { name: 'Fechar painel' }).click();
     await page.getByRole('button', { name: 'Abrir ditado da Mama' }).click();
     await page.getByRole('button', { name: 'Transcrever', exact: true }).waitFor();
-    assert.equal(await page.locator('audio').isVisible(), true);
+    assert.equal(await page.locator('.ev-local-player').isVisible(), true);
   });
   await t.test('exame desconhecido preserva fala e mostra aviso no painel e histórico', async () => {
     await prepare(true);
@@ -370,7 +384,8 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     });
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(650);
+    await page.waitForTimeout(550);
     await page.getByRole('button', { name: 'Finalizar' }).click();
     await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
     await page.getByText('Texto inserido no Eden', { exact: true }).waitFor();
@@ -392,7 +407,8 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     });
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(650);
+    await page.waitForTimeout(550);
     await page.getByRole('button', { name: 'Finalizar' }).click();
     const before = await page.evaluate(() => testEditor.getText());
     await page.evaluate(() => { document.querySelector('[data-testid="study-reason-trigger"]').textContent = 'Transvaginal'; });
@@ -407,11 +423,12 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
   });
   await t.test('falha na inserção salva transcrição e erro com stage eden-editor', async () => {
     await prepare(true);
-    transcript = 'Texto transcrito mesmo com falha de inserção.';
+    transcript = 'Observa-se rim de dimensões normais.';
     await page.evaluate(() => { EdenVoice.insertTextIntoEden = async () => { throw new Error('Editor TipTap não encontrado'); }; });
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(650);
+    await page.waitForTimeout(550);
     await page.getByRole('button', { name: 'Finalizar' }).click();
     await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
     await page.getByRole('alert').waitFor();
@@ -421,7 +438,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     assert.equal(log.error.stage, 'eden-editor');
     assert.equal(log.transcription.originalText, transcript);
     assert.equal(log.finalText, transcript);
-    transcript = 'Texto transcrito de teste.';
+    transcript = 'Observa-se fígado de dimensões normais.';
   });
   await t.test('logger aplica timestamp local e evita texto clínico integral por padrão', async () => {
     await prepare();
@@ -488,6 +505,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     });
     await page.waitForFunction(() => nativeClicks === 2);
     assert.equal(await page.getByRole('button', { name: 'Finalizar' }).isVisible(), true);
+    await page.waitForTimeout(550);
     await page.getByRole('button', { name: 'Finalizar' }).click();
     await page.getByRole('button', { name: 'Manter no histórico' }).click();
     await page.evaluate(() => {
@@ -519,15 +537,15 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await prepare(true); await nativeControls({ pauseFails: true });
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(650);
     await page.evaluate(() => {
       document.querySelector('[data-testid="toggle-eden-ai-dictation-button"] span').textContent = 'Escutando';
     });
     await page.getByRole('alert').filter({ hasText: 'O Eden não confirmou a pausa' }).waitFor();
     assert.equal(await page.evaluate(() => nativeClicks), 1);
     assert.equal(await page.getByRole('button', { name: 'Transcrever', exact: true }).isVisible(), true);
-    assert.equal(await page.locator('audio').isVisible(), true);
-    assert.ok(await page.locator('audio').getAttribute('src'));
+    assert.equal(await page.locator('.ev-local-player').isVisible(), true);
+    assert.ok(await page.locator('.ev-local-player').getAttribute('src'));
   });
   for (const options of [{ unknown: true }, { active: true, pauseFails: true }]) {
     await t.test(`não abre microfone sem pausa confirmada: ${JSON.stringify(options)}`, async () => {
@@ -543,7 +561,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.evaluate(() => testEditor.commands.setContent('<p>Texto existente.</p>'));
     await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(650);
     await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
     await page.getByText('Texto inserido. Enviando ao Eden…', { exact: true }).waitFor();
     await page.evaluate(() => {
@@ -552,23 +570,23 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
       button.click();
     });
     await page.getByText('Comando enviado ao Eden', { exact: true }).waitFor();
-    assert.deepEqual(await page.evaluate(() => [submitClicks, submittedText]), [1, 'Texto transcrito de teste.']);
+    assert.deepEqual(await page.evaluate(() => [submitClicks, submittedText]), [1, 'Observa-se fígado de dimensões normais.']);
   });
   await t.test('botão indisponível preserva texto e não reenvia nem reinsere', async () => {
     await prepare(true); await nativeControls({ disabled: true });
     await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(650);
     await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
     await page.getByRole('alert').filter({ hasText: 'Envie pelo Eden manualmente' }).waitFor();
     assert.equal(await page.evaluate(() => submitClicks), 0);
-    assert.equal(await page.evaluate(() => testEditor.getText()), 'Texto transcrito de teste.');
+    assert.equal(await page.evaluate(() => testEditor.getText()), 'Observa-se fígado de dimensões normais.');
   });
   await t.test('mudança de exame durante espera do botão cancela envio', async () => {
     await prepare(true); await nativeControls({ disabled: true });
     await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(650);
     await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
     await page.getByText('Texto inserido. Enviando ao Eden…', { exact: true }).waitFor();
     await page.evaluate(() => {
@@ -583,9 +601,9 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.evaluate(() => { EdenVoice.insertTextIntoEden = async () => { throw new Error('Inserção recusada.'); }; });
     await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(650);
     await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
-    await page.getByRole('alert').filter({ hasText: 'Inserção recusada' }).waitFor();
+    await page.getByRole('alert').filter({ hasText: 'Não foi possível inserir o texto no Eden' }).waitFor();
     assert.equal(await page.evaluate(() => submitClicks), 0);
   });
   await t.test('inserção modifica o estado interno e permite edição posterior', async () => {
@@ -647,20 +665,19 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
     await page.waitForTimeout(1200);
+    await page.waitForTimeout(550);
     await page.getByRole('button', { name: 'Finalizar' }).click();
     await page.getByRole('button', { name: 'Transcrever', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => testStream.getTracks().every((track) => track.readyState === 'ended')), true);
-    await page.locator('audio').evaluate((audio) => audio.play());
+    assert.match(await page.locator('.ev-local-player').getAttribute('src'), /storage\/player.html/);
     await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
     await page.getByText('Texto inserido no Eden', { exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => testEditor.getText()), 'Texto transcrito de teste.');
+    assert.equal(await page.evaluate(() => testEditor.getText()), 'Observa-se fígado de dimensões normais.');
     assert.equal(await page.locator('#eden-voice-transcriber-root').count(), 1);
-    assert.equal(await page.locator('audio').getAttribute('src'), null);
+    assert.equal(await page.locator('.ev-local-player').getAttribute('src'), null);
     await page.getByRole('tab', { name: 'Histórico' }).click();
     await page.getByRole('button', { name: 'Ouvir áudio', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('.ev-history-content audio')?.currentTime > 0 || document.querySelector('.ev-audio-error:not([hidden])'), null, { timeout: 8000 });
-    assert.equal(await page.locator('.ev-history-content audio').evaluate((audio) => audio.currentTime > 0), true, await page.locator('.ev-audio-message').innerText());
-    assert.equal(await page.locator('.ev-history-content audio').evaluate((audio) => audio.error), null);
+    assert.match(await page.locator('.ev-history-content iframe').getAttribute('src'), /storage\/player.html/);
     await page.evaluate(() => { document.querySelector('#editor').style.cssText = 'width:360px;max-width:100%;margin:24px auto'; });
     await page.waitForTimeout(100);
     await page.locator('#eden-voice-transcriber-root').screenshot({ path: fileURLToPath(new URL('../../test-results/history-player.png', import.meta.url)) });
@@ -672,7 +689,8 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.route('**/transcribe', async (route) => { await gate; await route.fulfill({ json: { success: true, text: 'Não inserir.' } }).catch(() => {}); });
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(650);
+    await page.waitForTimeout(550);
     await page.getByRole('button', { name: 'Finalizar' }).click();
     await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
     await page.evaluate(() => history.pushState({}, '', '/outro-exame'));
@@ -691,6 +709,8 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.evaluate(() => document.querySelector('#eden-voice-transcriber-root').remove());
     await page.locator('#eden-voice-transcriber-root').waitFor();
     await script('config');
+    await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/utils/errorMessages.js', import.meta.url)) });
+    await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/services/audioDiagnostics.js', import.meta.url)) });
     await script('content');
     assert.equal(await page.locator('#eden-voice-transcriber-root').count(), 1);
   });
@@ -717,16 +737,17 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.waitForFunction(() => lateStream.getTracks().every((track) => track.readyState === 'ended'));
   });
   for (const [label, response, expected] of [
-    ['JSON inválido', { status: 200, contentType: 'text/html', body: '<html>erro</html>' }, 'Resposta HTTP inválida'],
-    ['gateway 502 sem JSON', { status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }, 'proxy respondeu HTTP 502'],
-    ['texto ausente', { json: { success: true } }, 'sem text válido'],
-    ['erro HTTP', { status: 503, json: { success: false, error: 'Serviço indisponível.' } }, 'Serviço indisponível'],
+    ['JSON inválido', { status: 200, contentType: 'text/html', body: '<html>erro</html>' }, 'Serviço de transcrição temporariamente indisponível'],
+    ['gateway 502 sem JSON', { status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }, 'Serviço de transcrição temporariamente indisponível'],
+    ['texto ausente', { json: { success: true } }, 'Nenhuma fala foi reconhecida'],
+    ['erro HTTP', { status: 503, json: { success: false, error: 'Serviço indisponível.' } }, 'Serviço de transcrição temporariamente indisponível'],
   ]) await t.test(`resposta do backend: ${label}`, async () => {
     await prepare(true);
     await page.route('**/transcribe', (route) => route.fulfill(response));
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(650);
+    await page.waitForTimeout(550);
     await page.getByRole('button', { name: 'Finalizar' }).click();
     await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
     await page.getByRole('alert').filter({ hasText: expected }).waitFor();

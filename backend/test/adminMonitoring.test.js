@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { chromium } from 'playwright';
+import { createTranscriptionLogStore } from '../src/services/transcriptionLogStore.js';
+
+test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros', { timeout: 30000 }, async t => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage(); const exceptions = [];
+  page.on('pageerror', e => exceptions.push(e.message));
+  const store = createTranscriptionLogStore(); const { id } = store.begin({ patient: { patientName: 'Paciente de teste' }, exam: { name: 'Abdome' } });
+  store.addTranscript(id, { clinicalFilter: { mode: 'ai' }, filterDetails: { segments: [{ text: 'Rim direito.', includeInReport: true, reason: 'report' }, { text: 'Vamos lá.', includeInReport: false, reason: 'conversation' }] },
+    measurements: [{ structure: 'rim_direito', values: [11,4.3,4.8], axes: { longitudinal: 11, anteroposterior: 4.3, transverse: 4.8 }, unit: 'cm', volume: 118.7, volumeUnit: 'cm³' }, { structure: 'lobo_direito_tireoide', values: [4.5,3.2,1], unit: 'cm' }],
+    systemCommands: [{ id: 'calculate-volume', label: 'Calcular volume', detectedText: 'Calcular o volume', action: 'calculate_volume', executed: true }],
+    commands: [{ id: 'teste', label: 'Siliconoma', alias: 'siliconeoma', detectedText: 'siliconeoma', replacement: 'Substituição de teste', negated: false, execute: true }] });
+  let logs = store.list(); logs[0].processing = { attemptCount: 2, checkpoints: [{ stage: 'capture', status: 'success' }, { stage: 'storage', status: 'success' }, { stage: 'audio_validation', status: 'success' }, { stage: 'transcription', status: 'failed', code: 'BACKEND_502' }] };
+  logs[0].error = { code: 'BACKEND_502', stage: 'transcription', technical: { httpStatus: 502 } };
+  await page.route('http://admin.test/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/admin/api/session') return route.fulfill({ json: { success: true, authenticated: true, configured: true } });
+    if (path === '/admin/api/logs') return route.fulfill({ json: { success: true, logs } });
+    const file = { '/admin': 'admin.html', '/admin/app.js': 'admin.js', '/admin/errorMessages.js': 'errorMessages.js', '/admin/styles.css': 'admin.css' }[path];
+    if (!file) return route.fulfill({ status: 404 });
+    return route.fulfill({ contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html', body: await readFile(new URL(`../public/${file}`, import.meta.url)) });
+  });
+  await page.goto('http://admin.test/admin');
+  await page.locator('.log-item').waitFor();
+  const panel = page.locator('#detail-panel');
+  let text = await panel.textContent();
+  for (const expected of ['IA (ai)', 'INCLUÍDO', 'IGNORADO', 'Rim direito.', 'Vamos lá.', 'siliconeoma', 'Substituição de teste', '118,7', 'contexto, unidade ou dimensões não elegíveis', 'Comandos do sistema', 'Calcular volume', 'Expressão detectada: "Calcular o volume"', 'Ação: calculate_volume', 'Executado: Sim', 'Longitudinal: 11', 'Ântero-posterior: 4,3', 'Transversal: 4,8', 'BACKEND_502', '502']) assert.ok(text.includes(expected), expected);
+  const steps = await panel.locator('ol').first().textContent();
+  assert.ok(steps.indexOf('Áudio capturado') < steps.indexOf('Áudio persistido'));
+  assert.ok(steps.indexOf('Validação do áudio') < steps.indexOf('Transcrição'));
+  logs[0].clinicalFilter = { mode: 'deterministic_fallback', fallbackReason: 'AI_CLASSIFIER_TIMEOUT' };
+  await page.getByRole('button', { name: 'Atualizar', exact: true }).click();
+  await page.getByText('Motivo: AI_CLASSIFIER_TIMEOUT', { exact: true }).waitFor();
+  assert.ok((await panel.textContent()).includes('deterministic_fallback'));
+  logs = [{ id: 'legacy', timestamp: new Date().toISOString(), patient: { name: 'Registro antigo' }, status: 'success' }];
+  await page.getByRole('button', { name: 'Atualizar', exact: true }).click();
+  await panel.getByRole('heading', { name: 'Registro antigo' }).waitFor();
+  assert.ok((await panel.textContent()).includes('Não disponível'));
+  assert.deepEqual(exceptions, []);
+});

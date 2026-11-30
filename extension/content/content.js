@@ -4,13 +4,14 @@
   EV.initialized = true;
   const logger = EV.Logger || { info: (...args) => console.info('[Eden Voice]', ...args), warn: (...args) => console.warn('[Eden Voice]', ...args), error: (...args) => console.error('[Eden Voice]', ...args), timestamp: () => new Date().toISOString(), formatDateTime: () => ({ date: '', time: '' }), text: () => {} };
   logger.info('Extensão carregada');
-  let ui, recorder, context, blob, audioURL, timer, stopPauseWatch;
+  let ui, recorder, context, blob, timer, stopPauseWatch;
   let state = 'idle', error = '', text = '', epoch = 0;
   let medicalCommandCount = 0;
   let medicalCommands = [];
   let currentRecording = null;
   let closeRequested = false;
-  const draw = () => ui?.render({ state, error, audioURL, text, medicalCommandCount, medicalCommands, exam: currentRecording?.exam });
+  let preservedAudio = false, lastOwnerId;
+  const draw = () => { ui?.auth(EV.Auth.getState(), preservedAudio); ui?.render({ state, error, text, medicalCommandCount, medicalCommands, exam: currentRecording?.exam, recordingId: currentRecording?.persisted ? currentRecording.id : null, errorCode: currentRecording?.errorCode }); };
   const safePatientContext = () => {
     try { return EV.getPatientContext?.() || { patientName: null, gender: null, age: null, examName: null, patientInfoRaw: null }; }
     catch (failure) { logger.warn('Falha ao capturar contexto do paciente', failure); return { patientName: null, gender: null, age: null, examName: null, patientInfoRaw: null }; }
@@ -23,6 +24,7 @@
     const patient = safePatientContext();
     return {
       id: globalThis.crypto?.randomUUID?.() || `ev-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      ownerUserId: EV.Auth.getCurrentUser()?.id,
       timestamp: logger.timestamp(startedAt), ...logger.formatDateTime(startedAt),
       patient: { name: patient.patientName, gender: patient.gender, age: patient.age, patientInfoRaw: patient.patientInfoRaw },
       exam: { name: patient.examName }, audio: { durationSeconds: 0, sizeBytes: 0 },
@@ -34,7 +36,7 @@
   };
   const saveCurrentLog = (status, failure = null) => {
     if (!currentRecording || currentRecording.persisted) return;
-    const log = { ...currentRecording, status, error: failure ? { stage: failure.stage, message: String(failure.message || failure) } : null };
+    const log = { ...currentRecording, status, error: failure ? EV.createProcessingError(failure.stage, failure) : null };
     delete log.recordingStartedPerf; delete log.recordingContext; delete log.editorContext; delete log.currentStage;
     try {
       const saving = EV.LogStore?.saveLog(log);
@@ -56,7 +58,17 @@
         currentRecording.transcription.durationMs = performance.now() - currentRecording.transcription.startedPerf;
         delete currentRecording.transcription.startedPerf;
       }
-      saveCurrentLog('error', { stage, message: failure?.message || failure });
+      const detail = EV.createProcessingError(failure?.code?.startsWith('AUDIO_') ? 'audio_validation' : stage, failure || {});
+      saveCurrentLog('error', detail);
+      if (!currentRecording.persisted && failure?.code?.startsWith('AUDIO_')) {
+        const record = currentRecording;
+        void EV.ApiClient.request({ path: '/monitoring', method: 'POST', json: {
+          eventId: `${record.id}:capture:error`, recordingId: record.id, timestamp: record.timestamp,
+          patient: { name: record.patient?.name, gender: record.patient?.gender, age: record.patient?.age }, exam: record.exam,
+          audio: { durationSeconds: record.audio.durationSeconds, sizeBytes: record.audio.sizeBytes },
+          processing: { status: 'failed', attemptCount: 0, checkpoints: [{ stage: detail.stage, status: 'failed', code: detail.code }] }, status: 'error', error: detail,
+        } }).catch(() => {});
+      }
     }
   };
   const fail = (message, next = 'error') => {
@@ -68,8 +80,6 @@
     stopPauseWatch?.(); stopPauseWatch = null;
     clearInterval(timer);
     recorder?.dispose(); recorder = null; blob = null;
-    if (audioURL) URL.revokeObjectURL(audioURL);
-    audioURL = '';
   };
   const reset = () => {
     epoch++;
@@ -79,6 +89,7 @@
     ui?.time(0); draw();
   };
   const start = async () => {
+    if (!EV.Auth.canAccess()) { draw(); return; }
     if (state !== 'idle' || EV.RecordingProcessor.processingIds.size) return;
     closeRequested = false;
     const operation = ++epoch;
@@ -104,20 +115,15 @@
       const recordingSnapshot = currentRecording;
       recorder = new EV.AudioRecorder((failure) => {
         recordFailure('recording', failure); epoch++; releaseAudio(); fail(failure.message);
-      }, async (finalBlob, durationSeconds) => {
+      }, async (finalBlob, durationSeconds, trackInfo) => {
+        recordingSnapshot.audio.track = trackInfo;
         recordingSnapshot.recordingFinishedAt = new Date().toISOString();
         recordingSnapshot.audio.durationSeconds = durationSeconds;
         if (currentRecording === recordingSnapshot) {
           blob = finalBlob;
         }
-        try { await persistFinalAudio(recordingSnapshot, finalBlob); }
-        finally {
-          if (currentRecording === recordingSnapshot) {
-            if (audioURL) URL.revokeObjectURL(audioURL);
-            audioURL = URL.createObjectURL(finalBlob);
-          }
-        }
-      });
+        await persistFinalAudio(recordingSnapshot, finalBlob);
+      }, (level) => ui?.microphoneLevel(level));
       await recorder.start();
       if (operation !== epoch) return;
       if (!EV.contextIsCurrent(context)) throw new Error('A página mudou. Inicie um novo ditado.');
@@ -155,17 +161,23 @@
     if (!record || record.persisted) return;
     const now = new Date().toISOString();
     const row = {
-      id: record.id, createdAt: record.recordingStartedAt, updatedAt: now,
+      id: record.id, ownerUserId: record.ownerUserId, createdAt: record.recordingStartedAt, updatedAt: now,
       date: record.date, time: record.time, status: 'pending',
       patient: record.patient, exam: record.exam,
-      audio: { blob: finalBlob, mimeType: finalBlob.type, sizeBytes: finalBlob.size, durationSeconds: record.audio.durationSeconds },
+      audio: { blob: finalBlob, mimeType: finalBlob.type, sizeBytes: finalBlob.size, durationSeconds: record.audio.durationSeconds, track: record.audio.track },
       recording: { startedAt: record.recordingStartedAt, finishedAt: record.recordingFinishedAt || now },
-      processing: { retryCount: 0, attemptCount: 0, autoAttempts: 0, lastAttemptAt: null, lastError: null },
+      processing: { checkpoints: [{ stage: 'capture', status: 'success', timestamp: now }, { stage: 'storage', status: 'success', timestamp: now }], retryCount: 0, attemptCount: 0, autoAttempts: 0, lastAttemptAt: null, lastError: null },
       transcription: { originalText: null, processedText: null, durationMs: null }, commands: [],
       insertion: { success: false, insertedAt: null, error: null },
     };
     await EV.AudioStore.saveRecording(row);
     record.persisted = true;
+    const diagnostics = await EV.analyzeRecordedAudio({ blob: finalBlob, durationMs: row.audio.durationSeconds * 1000, mediaTrackInfo: row.audio.track });
+    await EV.AudioStore.updateRecording(row.id, { audio: { diagnostics } });
+    if (!diagnostics.valid) {
+      const failed = await EV.RecordingProcessor.processRecording(row.id);
+      record.errorCode = failed?.processing?.lastError?.code;
+    }
     logger.info(`Áudio salvo localmente. Recording ID: ${row.id}. Status: pending`);
     void refreshPending();
   };
@@ -177,7 +189,6 @@
     try {
       const result = await recorder.stop();
       blob = result;
-      if (!audioURL) audioURL = URL.createObjectURL(blob);
       if (currentRecording) {
         currentRecording.recordingFinishedAt = new Date().toISOString();
         currentRecording.audio.recordingFinishedAt = currentRecording.recordingFinishedAt;
@@ -187,12 +198,14 @@
       await persistFinalAudio();
       if (operation !== epoch) return;
       state = 'ready';
+      if (currentRecording?.errorCode) error = EV.createProcessingError('audio_validation', { code: currentRecording.errorCode }).message;
       logger.info('Gravação finalizada');
       draw();
-      if (autoTranscribe && !closeRequested) await transcribe();
+      if (autoTranscribe && !closeRequested && !currentRecording?.errorCode) await transcribe();
     } catch (failure) { if (operation === epoch) { recordFailure('storage', failure); fail(currentRecording?.persisted ? `${failure.message} Áudio preservado localmente; consulte o histórico.` : `${failure.message} O áudio NÃO está protegido até a confirmação do salvamento. Mantenha esta página aberta e tente Transcrever novamente.`, blob ? 'ready' : 'error'); } }
   };
   const transcribe = async () => {
+    if (!EV.Auth.canAccess()) { draw(); return; }
     if (state !== 'ready' || !currentRecording) return;
     const operation = epoch;
     state = 'transcribing'; error = ''; draw();
@@ -200,7 +213,7 @@
       if (!currentRecording.persisted) await persistFinalAudio();
       const automatic = !currentRecording.attempted; currentRecording.attempted = true;
       const row = await EV.RecordingProcessor.processRecording(currentRecording.id, {
-        automatic,
+        automatic: false,
         isActive: () => operation === epoch,
         onStage: (next) => { if (operation === epoch) { state = next; draw(); } },
       });
@@ -213,15 +226,17 @@
         currentRecording.status = 'success'; releaseAudio(); text = '';
         state = row.insertion?.skipped ? 'filtered' : EV.CONFIG.AUTO_SUBMIT ? 'sent' : 'success'; draw();
       } else {
+        currentRecording.errorCode = row.processing?.lastError?.code;
         fail(row.processing?.lastError?.message || 'Áudio salvo localmente. Aguardando conexão; consulte o histórico.', 'ready');
       }
     } catch (failure) { if (operation === epoch) fail(failure.message, 'ready'); }
   };
   const showHistory = async () => {
+    if (!EV.Auth.canAccess()) return;
     ui?.showHistory();
     try {
       await EV.AudioStore.cleanupRecordings();
-      const recordings = await EV.AudioStore.getRecentRecordings();
+      const recordings = (await EV.AudioStore.getRecentRecordings()).filter(row => row.ownerUserId === EV.Auth.getCurrentUser()?.id);
       const recordedIds = new Set(recordings.map((row) => row.id));
       const legacy = (await EV.LogStore.getLogs()).filter((row) => !recordedIds.has(row.id));
       EV.Monitoring.renderRecordings(ui.historyContent(), recordings, {
@@ -246,12 +261,16 @@
     } catch (failure) { fail(`Falha ao abrir histórico: ${failure.message}`); }
   };
   const refreshPending = async () => {
+    if (!EV.Auth.canAccess()) { ui?.auth(EV.Auth.getState(), preservedAudio); return; }
     try {
-      const rows = await EV.AudioStore.getRecentRecordings();
+      const rows = (await EV.AudioStore.getRecentRecordings()).filter(row => row.ownerUserId === (EV.Auth.getCurrentUser()?.id || lastOwnerId));
+      preservedAudio = rows.some(row => row.status === 'auth_required') || currentRecording?.persisted && currentRecording?.status !== 'success';
+      ui?.auth(EV.Auth.getState(), preservedAudio);
       ui?.pending(rows.filter((row) => row.status !== 'success').length);
     } catch (failure) { logger.warn(`Armazenamento de áudio indisponível: ${failure.message}`); }
   };
   const showMedicalCommands = async () => {
+    if (!EV.Auth.canAccess()) return;
     ui?.showCommands();
     const target = ui?.commandsContent();
     if (!target || !EV.MedicalCommandCatalog) return;
@@ -303,7 +322,7 @@
     try { editor = EV.findEdenEditor(); } catch { ui?.attach(null); return; }
     if (!ui) {
       if (!document.body || document.getElementById('eden-voice-transcriber-root')) return;
-      ui = EV.createUI({ start, pause: togglePause, resume: togglePause, stop: () => stop(), transcribe, reset, close: closePanel, history: showHistory, commands: showMedicalCommands }); draw(); void refreshPending();
+      ui = EV.createUI({ login: (login, password) => EV.Auth.login(login, password), validateSession: () => EV.Auth.validateSession(), logout: async () => { if (['recording', 'paused'].includes(state)) await stop(); await EV.Auth.logout(); }, start, pause: togglePause, resume: togglePause, stop: () => stop(), transcribe, reset, close: closePanel, history: showHistory, commands: showMedicalCommands }); draw(); void refreshPending();
     }
     ui.attach(editor);
   };
@@ -311,6 +330,7 @@
     busy: () => EV.RecordingProcessor.processingIds.size > 0 || ['requesting', 'recording', 'paused', 'stopping', 'transcribing', 'submitting'].includes(state),
     toggle: () => {
       ui?.open();
+      if (!EV.Auth.canAccess()) return;
       if (['recording', 'paused'].includes(state)) { void stop(true); return; }
       if (state === 'ready') { void transcribe(); return; }
       if (['success', 'sent', 'filtered', 'error'].includes(state)) reset();
@@ -350,6 +370,24 @@
     clearTimeout(historyRefreshTimer);
     if (ui?.isHistoryVisible()) historyRefreshTimer = setTimeout(() => { if (ui?.isHistoryVisible()) void showHistory(); }, 100);
   });
+  window.addEventListener('eden-auth-audio-preserved', () => { preservedAudio = true; draw(); });
+  window.addEventListener('eden-auth-changed', async () => {
+    const nextOwner = EV.Auth.getCurrentUser()?.id;
+    if (nextOwner && lastOwnerId && nextOwner !== lastOwnerId) {
+      if (['recording', 'paused'].includes(state)) await stop();
+      reset(); preservedAudio = false;
+    }
+    if (nextOwner) lastOwnerId = nextOwner;
+    if (!EV.Auth.canAccess()) {
+      preservedAudio ||= !!currentRecording?.persisted;
+      if (['recording', 'paused'].includes(state)) await stop();
+      EV.Monitoring.releasePlayers();
+      if (state !== 'stopping') reset();
+    }
+    draw();
+    if (EV.Auth.canAccess()) { await refreshPending(); await EV.RecordingProcessor.initialize(); }
+  });
+  void EV.Auth.initialize();
   void EV.RecordingProcessor.initialize().catch((failure) => logger.error(`Falha de recuperação local: ${failure.message}`));
   reconcile();
 })();

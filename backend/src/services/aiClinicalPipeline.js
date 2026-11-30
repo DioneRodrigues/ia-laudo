@@ -1,13 +1,16 @@
 import { classifierError, classifierDiagnostics, classifierProviderUrl } from './clinicalClassifierDiagnostics.js';
 import { prepareClinicalDictation } from './clinicalPipeline.js';
 import { segmentTranscription, validateClassification } from './clinicalSegmenter.js';
+import { detectSystemCommands } from './systemCommandDetector.js';
 import { detectMedicalCommands } from './medicalCommandDetector.js';
 import { resolveExamContext } from '../config/examCatalog.js';
 import { CLINICAL_FILTER_CONFIG } from '../config/clinicalFilter.js';
 export async function prepareClinicalDictationWithAI(originalText, context, logger, { classifier, config = CLINICAL_FILTER_CONFIG, signal } = {}) {
   const exam = resolveExamContext(context.examName);
+  const originalSegments = segmentTranscription(originalText);
+  const systemCommands = detectSystemCommands(originalText, originalSegments);
   const commands = detectMedicalCommands(originalText, context).commands;
-  const segments = segmentTranscription(originalText).map(s => ({ ...s, protectedCommands: commands.filter(c => c.start >= s.start && c.end <= s.end) }));
+  const segments = originalSegments.map(s => ({ ...s, systemCommands: systemCommands.filter(c => c.start >= s.start && c.end <= s.end), protectedCommands: commands.filter(c => c.start >= s.start && c.end <= s.end) }));
   logger.info({ examName: context.examName || '', examContextId: exam.id }, '[Eden Voice] Clinical filter context');
   let classification;
   let aiStatus = { state: 'not_called', called: false, code: 'AI_CLASSIFIER_NOT_CALLED', status: null, reason: 'empty_segments', providerUrl: classifierProviderUrl() };

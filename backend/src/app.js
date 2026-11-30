@@ -1,3 +1,7 @@
+import { createAuthService } from './services/authService.js';
+import authPlugin from './plugins/auth.js';
+import { createDatabase } from './database/client.js';
+import databaseHealthRoutes from './routes/databaseHealth.js';
 import classifyClinicalSegmentsRoutes from './routes/classifyClinicalSegments.js';
 import { classifyClinicalSegments } from './services/clinicalSegmentClassifier.js';
 import { clinicalFilterConfig } from './config/clinicalFilter.js';
@@ -14,7 +18,7 @@ import adminRoutes from './routes/admin.js';
 import medicalCommandRoutes from './routes/medicalCommands.js';
 
 export async function buildApp(options = {}) {
-  const app = Fastify({ logger: options.logger ?? true, logController: new LogController({ disableRequestLogging: true }), requestTimeout: 180000, bodyLimit: 21 * 1024 * 1024 });
+  const app = Fastify({ logger: options.logger === false ? false : { ...(typeof options.logger === 'object' ? options.logger : {}), redact: ['req.headers.authorization', 'headers.authorization', 'req.body', 'body.password', 'password', 'passwordHash', 'token', 'sessionToken', 'tokenHash', 'DATABASE_URL'] }, logController: new LogController({ disableRequestLogging: true }), requestTimeout: 180000, bodyLimit: 21 * 1024 * 1024 });
   const origins = (options.corsOrigin ?? process.env.CORS_ORIGIN ?? 'https://pacs.evacenter.com')
     .split(',').map((value) => value.trim()).filter(Boolean);
   if (!origins.length || origins.includes('*') || origins.includes('null')) throw new Error('CORS_ORIGIN deve conter origens explícitas.');
@@ -32,18 +36,37 @@ export async function buildApp(options = {}) {
       reply.header('Access-Control-Allow-Private-Network', 'true');
     }
   });
-  await app.register(cors, { origin: (origin, callback) => callback(null, origins.includes(origin) || isExtensionOrigin(origin)), methods: ['POST', 'GET', 'OPTIONS'], allowedHeaders: ['Content-Type'], credentials: false });
-  await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 4, parts: 5 } });
+  await app.register(cors, { origin: (origin, callback) => callback(null, origins.includes(origin) || isExtensionOrigin(origin)), methods: ['POST', 'GET', 'PATCH', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization'], credentials: false });
+  await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 5, parts: 6 } });
   const uploadsDir = options.uploadsDir || fileURLToPath(new URL('../uploads/', import.meta.url));
   await mkdir(uploadsDir, { recursive: true, mode: 0o700 });
   app.get('/health', async () => ({ success: true }));
+  const database = options.database !== undefined ? options.database : await createDatabase(options.databaseUrl ?? process.env.DATABASE_URL);
+  if (database) app.addHook('onClose', async () => { await database.$disconnect(); });
+  await app.register(databaseHealthRoutes, { database });
+  await app.register(authPlugin, { database, sessionOptions: options.sessionOptions });
   const transcriptionLogStore = options.transcriptionLogStore || createTranscriptionLogStore();
   const classifierOptions = { classifyClinicalSegments: options.classifyClinicalSegments || classifyClinicalSegments, clinicalFilterConfig: options.clinicalFilterConfig || clinicalFilterConfig() };
-  await app.register(classifyClinicalSegmentsRoutes, classifierOptions);
-  await app.register(medicalCommandRoutes);
-  await app.register(transcribeRoutes, { uploadsDir, transcribeAudio: options.transcribeAudio || transcribeAudio,
+  const authRequired = String(options.authRequired ?? process.env.AUTH_REQUIRED ?? 'false');
+  if (!['true', 'false'].includes(authRequired)) throw new Error('AUTH_REQUIRED_INVALID');
+  await app.register(async clinical => {
+    const auth = createAuthService(database, options.sessionOptions);
+    clinical.decorateRequest('user', null);
+    clinical.decorateRequest('session', null);
+    clinical.addHook('onRequest', async request => {
+      // Authenticate supplied credentials even during legacy rollout; never downgrade invalid tokens.
+      if (authRequired === 'true' || request.headers.authorization) await auth.authenticate(request);
+    });
+    clinical.setErrorHandler((error, request, reply) => {
+      if (error.publicError) return reply.code(error.statusCode).send({ success: false, error: { code: error.code, message: error.message } });
+      throw error;
+    });
+  await clinical.register(classifyClinicalSegmentsRoutes, classifierOptions);
+  await clinical.register(medicalCommandRoutes);
+  await clinical.register(transcribeRoutes, { uploadsDir, transcribeAudio: options.transcribeAudio || transcribeAudio,
     ...classifierOptions,
     processMedicalCommands: options.processMedicalCommands || processMedicalCommands, logStore: transcriptionLogStore });
+  });
   await app.register(adminRoutes, {
     store: transcriptionLogStore,
     password: options.adminPassword ?? process.env.ADMIN_PASSWORD,
