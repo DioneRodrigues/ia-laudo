@@ -16,9 +16,12 @@ RUN npm ci --omit=dev --no-audit --no-fund \
 RUN npm run db:generate
 
 COPY scripts/bootstrapAdmin.js ./scripts/bootstrapAdmin.js
+COPY scripts/bootstrapPrompts.js ./scripts/bootstrapPrompts.js
+COPY scripts/cleanupAudio.js ./scripts/cleanupAudio.js
 COPY src/ ./src/
 COPY public/ ./public/
-RUN mkdir -p uploads && chown node:node uploads && chmod 700 uploads
+RUN mkdir -p uploads /data/eden-voice/audio && chown -R node:node uploads /data/eden-voice && chmod 700 uploads /data/eden-voice/audio
+VOLUME ["/data/eden-voice/audio"]
 
 USER node
 

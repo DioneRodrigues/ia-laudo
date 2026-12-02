@@ -1,3 +1,4 @@
+import { getMedicalCommandCatalog } from '../src/services/commandProcessor.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -45,6 +46,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.goto(origin);
     await page.waitForFunction(() => window.testEditor);
     await script('config');
+    await page.evaluate(commands => { EdenVoice.PersonalCommands = { load: async () => commands }; }, getMedicalCommandCatalog());
     await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/utils/errorMessages.js', import.meta.url)) });
     await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/services/audioDiagnostics.js', import.meta.url)) });
     await page.evaluate((api) => { EdenVoice.CONFIG = { ...EdenVoice.CONFIG, API_BASE_URL: api, AUTO_SUBMIT: false }; }, api);
@@ -142,22 +144,24 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     assert.equal((await adminPage.locator('.detail-panel').innerText()).includes('Observa-se fígado de dimensões normais.'), true);
     assert.equal((await adminPage.locator('.memory-note').innerText()).includes('memória do servidor'), true);
   });
-  await t.test('aba Máscaras consulta catálogo oficial, pesquisa aliases e mostra replacements sem edição', async () => {
+  await t.test('aba Meus comandos pesquisa e oferece edição do catálogo pessoal', async () => {
     await prepare(true);
+    await page.evaluate(() => {
+      const commands = [{ id: 'test-command', label: 'Cisto simples', category: 'Mama', examContextId: 'mama', aliases: ['cisto simples'], replacement: 'Texto pessoal @', active: true }];
+      EdenVoice.PersonalCommands = { list: async () => commands, load: async () => commands, snapshot: () => ({ source: 'database' }), save: async () => {} };
+    });
     await page.locator('#ev-tab-masks').click();
     const catalog = page.locator('#ev-view-masks');
-    await catalog.getByRole('heading', { name: 'Máscaras médicas' }).waitFor();
+    await catalog.getByRole('heading', { name: 'Meus comandos' }).waitFor();
     await catalog.locator('.ev-mask-card').first().waitFor();
-    assert.ok(await catalog.locator('.ev-mask-card').count() > 10);
-    const search = catalog.getByRole('searchbox', { name: 'Buscar máscaras médicas' });
-    await search.fill('Chammas três');
-    const chammas = catalog.locator('.ev-mask-card');
-    assert.equal(await chammas.count(), 1);
-    await chammas.locator('summary').click();
-    assert.equal((await chammas.innerText()).includes('predomínio da vascularização periférica sobre a central'), true);
-    assert.equal(await catalog.getByRole('button', { name: /Editar|Salvar|Excluir/u }).count(), 0);
-    await search.fill('termo inexistente');
-    assert.equal(await catalog.getByText('Nenhuma máscara encontrada. Tente outro termo ou categoria.').isVisible(), true);
+    assert.equal(await catalog.locator('.ev-mask-card').count(), 1);
+    await catalog.locator('summary').click();
+    assert.equal((await catalog.innerText()).includes('Texto pessoal @'), true);
+    await catalog.getByRole('button', { name: 'Editar', exact: true }).click();
+    assert.equal(await catalog.getByLabel('Texto inserido').inputValue(), 'Texto pessoal @');
+    await catalog.getByRole('button', { name: 'Cancelar' }).click();
+    await catalog.getByRole('searchbox', { name: 'Buscar comandos' }).fill('termo inexistente');
+    assert.equal(await catalog.locator('.ev-mask-card').count(), 0);
   });
   await t.test('contexto do paciente/exame e storage local limitado a 100 logs', async () => {
     await prepare();
@@ -709,6 +713,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.evaluate(() => document.querySelector('#eden-voice-transcriber-root').remove());
     await page.locator('#eden-voice-transcriber-root').waitFor();
     await script('config');
+    await page.evaluate(commands => { EdenVoice.PersonalCommands = { load: async () => commands }; }, getMedicalCommandCatalog());
     await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/utils/errorMessages.js', import.meta.url)) });
     await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/services/audioDiagnostics.js', import.meta.url)) });
     await script('content');

@@ -1,100 +1,77 @@
 (() => {
   const EV = globalThis.EdenVoice ||= {};
   const el = (tag, className, text) => {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined && text !== null) node.textContent = String(text);
-    return node;
+    const n = document.createElement(tag); if (className) n.className = className;
+    if (text != null) n.textContent = text; return n;
   };
-  const normalize = (value) => String(value || '').toLocaleLowerCase('pt-BR')
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-
-  function render(container, { commands = [], loading = false, error = '', onRetry = () => {} } = {}) {
+  const contexts = [['mama', 'Mama'], ['tireoide', 'Tireoide'], ['transvaginal', 'Transvaginal'], ['abdome', 'Abdome'], ['global', 'Global (todos os exames)']];
+  const button = (text, action) => { const n = el('button', 'ev-mask-retry', text); n.type = 'button'; n.onclick = action; return n; };
+  function render(container, { commands = [], loading = false, error = '', onRetry = () => {}, onSave, onAudit, source } = {}) {
     container.replaceChildren();
-    const heading = el('div', 'ev-mask-page-heading');
-    const title = el('div');
-    title.append(el('span', 'ev-mask-eyebrow', 'CONSULTA · SOMENTE VISUALIZAÇÃO'));
-    title.append(el('h2', '', 'Máscaras médicas'));
-    title.append(el('p', '', 'Veja o que está cadastrado e quais expressões ativam cada texto.'));
-    heading.append(title, el('span', 'ev-mask-total', loading ? '…' : `${commands.length} ${commands.length === 1 ? 'máscara' : 'máscaras'}`));
-    container.append(heading);
-
-    if (loading) {
-      container.append(el('p', 'ev-mask-message', 'Carregando máscaras do catálogo…'));
-      return;
-    }
-    if (error) {
-      const message = el('div', 'ev-mask-error');
-      message.append(el('p', '', error));
-      const retry = el('button', 'ev-mask-retry', 'Tentar novamente');
-      retry.type = 'button'; retry.onclick = onRetry;
-      message.append(retry); container.append(message);
-      return;
-    }
-    if (!commands.length) {
-      container.append(el('p', 'ev-mask-message', 'Nenhuma máscara está cadastrada no momento.'));
-      return;
-    }
-
-    const normalizedCommands = commands.map((command) => ({
-      ...command,
-      category: command.category || 'Geral',
-      searchText: normalize([command.label, command.category, command.replacement, ...(command.aliases || [])].join(' ')),
-    }));
-    const categories = ['Todas', ...new Set(normalizedCommands.map((command) => command.category))];
-    let activeCategory = 'Todas';
-    const search = el('input', 'ev-mask-search');
-    search.type = 'search';
-    search.placeholder = 'Buscar por nome, expressão ou conteúdo';
-    search.setAttribute('aria-label', 'Buscar máscaras médicas');
-    container.append(search);
-
-    const filters = el('div', 'ev-mask-filters');
-    const results = el('div', 'ev-mask-results');
-    container.append(filters, results);
-    const resultCount = el('p', 'ev-mask-result-count');
-    container.insertBefore(resultCount, results);
-    const filterButtons = new Map();
-
-    const renderResults = () => {
-      const query = normalize(search.value.trim());
-      const matches = normalizedCommands.filter((command) =>
-        (activeCategory === 'Todas' || command.category === activeCategory)
-        && (!query || command.searchText.includes(query)));
-      resultCount.textContent = `${matches.length} ${matches.length === 1 ? 'resultado' : 'resultados'}`;
-      results.replaceChildren();
-      if (!matches.length) {
-        results.append(el('p', 'ev-mask-message', 'Nenhuma máscara encontrada. Tente outro termo ou categoria.'));
-        return;
+    container.append(el('h2', '', 'Meus comandos'));
+    if (loading) { container.append(el('p', '', 'Carregando comandos…')); return; }
+    if (error) { container.append(el('p', 'ev-mask-error', error), button('Tentar novamente', onRetry)); return; }
+    if (source === 'legacy') container.append(el('p', 'ev-mask-message', 'O ditado está usando o catálogo legado. Seus comandos salvos serão usados quando o servidor ativar o catálogo pessoal.'));
+    const message = el('p', 'ev-mask-error'); message.setAttribute('role', 'alert'); container.append(message);
+    const editor = el('div', 'ev-command-editor'); container.append(editor);
+    const edit = (command = {}) => {
+      editor.replaceChildren();
+      const form = el('form', 'ev-command-form');
+      const field = (title, input) => { const label = el('label', 'ev-command-field', title); label.append(input); form.append(label); return input; };
+      const label = field('Nome', el('input')); label.value = command.label || ''; label.required = true; label.maxLength = 200;
+      const exam = field('Contexto do exame', el('select'));
+      for (const [value, title] of contexts) { const option = el('option', '', title); option.value = value; exam.append(option); }
+      exam.value = command.examContextId || 'mama';
+      const aliases = el('div', 'ev-command-aliases'); form.append(el('p', '', 'Expressões reconhecidas'), aliases);
+      function addAlias(value = '') {
+        const row = el('div', 'ev-command-alias-row'), input = el('input');
+        input.value = value; input.required = true; input.maxLength = 300; input.setAttribute('aria-label', 'Expressão reconhecida');
+        row.append(input, button('Remover expressão', () => row.remove())); aliases.append(row);
       }
-      for (const command of matches) {
-        const card = el('details', 'ev-mask-card');
-        const summary = el('summary', 'ev-mask-summary');
-        const identity = el('span', 'ev-mask-identity');
-        identity.append(el('span', 'ev-mask-category', command.category), el('strong', '', command.label || command.id));
-        summary.append(identity, el('span', 'ev-mask-open-hint', 'Ver conteúdo'));
+      (command.aliases?.length ? command.aliases : ['']).forEach(addAlias);
+      form.append(button('Adicionar expressão', () => addAlias()));
+      const replacement = field('Texto inserido', el('textarea')); replacement.rows = 9; replacement.required = true; replacement.maxLength = 30000; replacement.value = command.replacement || '';
+      const active = field('Ativo', el('input')); active.type = 'checkbox'; active.checked = command.active !== false;
+      const submit = el('button', 'ev-mask-retry', 'Salvar'); submit.type = 'submit';
+      const localError = el('p', 'ev-mask-error'); localError.setAttribute('role', 'alert');
+      form.append(submit, button('Cancelar', () => editor.replaceChildren()), localError);
+      form.onsubmit = async event => {
+        event.preventDefault(); submit.disabled = true; localError.textContent = '';
+        try {
+          await onSave(command, { label: label.value, examContextId: exam.value, aliases: [...aliases.querySelectorAll('input')].map(n => n.value), replacement: replacement.value, active: active.checked });
+        } catch (e) { localError.textContent = e.message; submit.disabled = false; }
+      };
+      editor.append(form); label.focus();
+    };
+    if (onSave) container.insertBefore(button('Novo comando', () => edit()), editor);
+    if (!commands.length) container.append(el('p', 'ev-mask-message', 'Nenhum comando cadastrado para este médico.'));
+    const search = el('input', 'ev-mask-search'); search.type = 'search'; search.placeholder = 'Buscar por nome ou expressão'; search.setAttribute('aria-label', 'Buscar comandos'); container.append(search);
+    const results = el('div', 'ev-mask-results'); container.append(results);
+    const draw = () => {
+      results.replaceChildren();
+      for (const command of commands.filter(c => [c.label, ...c.aliases].join(' ').toLocaleLowerCase('pt-BR').includes(search.value.toLocaleLowerCase('pt-BR')))) {
+        const card = el('details', 'ev-mask-card'), summary = el('summary', 'ev-mask-summary');
+        summary.append(el('strong', '', command.label), el('span', '', `${command.category || command.examContextId} · ${command.active === false ? 'Inativo' : 'Ativo'}`)); card.append(summary);
         const body = el('div', 'ev-mask-card-body');
-        const aliasList = el('ul', 'ev-mask-alias-list');
-        for (const alias of command.aliases || []) aliasList.append(el('li', '', alias));
-        body.append(el('h3', '', 'Expressões reconhecidas'), aliasList);
-        body.append(el('h3', 'ev-mask-content-title', 'Texto inserido no laudo'), el('p', 'ev-mask-replacement', command.replacement));
-        card.append(summary, body); results.append(card);
+        body.append(el('p', '', `Expressões: ${command.aliases.join(' · ')}`), el('pre', 'ev-mask-replacement', command.replacement));
+        if (command.updatedAt) body.append(el('p', '', `Última alteração: ${new Date(command.updatedAt).toLocaleString('pt-BR')}`));
+        if (onSave) {
+          body.append(button('Editar', () => edit(command)), button(command.active ? 'Inativar' : 'Ativar', async event => {
+            event.currentTarget.disabled = true;
+            try { await onSave(command, { active: !command.active }); } catch (e) { message.textContent = e.message; event.target.disabled = false; }
+          }));
+        }
+        if (onAudit) body.append(button('Ver auditoria', async () => {
+          try {
+            const events = await onAudit(command); const audit = el('div');
+            for (const event of events) audit.append(el('p', '', `${new Date(event.createdAt).toLocaleString('pt-BR')} · ${event.action} · Ator: ${event.actorUserId || '—'} · ${JSON.stringify(event.metadata)}`));
+            body.querySelector('.ev-command-audit')?.remove(); audit.className = 'ev-command-audit'; body.append(audit);
+          } catch (e) { message.textContent = e.message; }
+        }));
+        card.append(body); results.append(card);
       }
     };
-
-    for (const category of categories) {
-      const filter = el('button', 'ev-mask-filter', category);
-      filter.type = 'button'; filter.setAttribute('aria-pressed', String(category === activeCategory));
-      filter.onclick = () => {
-        activeCategory = category;
-        for (const [name, button] of filterButtons) button.setAttribute('aria-pressed', String(name === activeCategory));
-        renderResults();
-      };
-      filterButtons.set(category, filter); filters.append(filter);
-    }
-    search.addEventListener('input', renderResults);
-    renderResults();
+    search.oninput = draw; draw();
   }
-
   EV.MedicalCommandCatalog = Object.freeze({ render });
 })();

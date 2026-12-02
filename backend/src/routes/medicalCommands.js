@@ -1,8 +1,6 @@
-import { getMedicalCommandCatalog } from '../services/commandProcessor.js';
-
-export default async function medicalCommandRoutes(app) {
-  app.get('/medical-commands', async (_request, reply) => {
-    reply.header('Cache-Control', 'no-store');
-    return { success: true, commands: getMedicalCommandCatalog() };
+export default async function medicalCommandRoutes(app, { commandRuntime }) {
+  app.get('/medical-commands', async request => {
+    const commands = await commandRuntime.load(request);
+    return { success: true, commands, data: { commands, source: commandRuntime.source, doctorUserId: request.user?.id || null } };
   });
 }

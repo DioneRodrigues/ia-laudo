@@ -101,3 +101,21 @@ mark.command-highlight { padding: 1px 3px; border-radius: 3px; color: #392e1c; b
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
 
 .detail-section pre, .error-box pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.ev-command-form { display: grid; gap: 12px; padding: 16px; border: 1px solid #dbe4e8; border-radius: 12px; margin: 16px 0; }
+.ev-command-field { display: grid; gap: 6px; font-size: 14px; }
+.ev-command-form input:not([type=checkbox]), .ev-command-form textarea, .ev-command-form select { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; border: 1px solid #b9c8ce; border-radius: 6px; }
+.ev-command-alias-row { display: flex; gap: 8px; margin-bottom: 8px; }
+.ev-mask-replacement { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.ev-mask-card-body button { margin: 6px; }
+
+#command-management { max-width: none; margin-bottom: 24px; }
+#command-management summary { cursor: pointer; font-weight: 600; }
+#command-workspace { margin-top: 16px; }
+#command-catalog .ev-mask-card { border: 1px solid #dbe4e8; padding: 12px; border-radius: 8px; margin: 12px 0; }
+#command-catalog .ev-mask-summary { display: flex; justify-content: space-between; gap: 12px; }
+#command-catalog .ev-mask-error { color: #a52222; }
+#command-catalog .ev-mask-search { width: 100%; padding: 10px; margin: 12px 0; }
+
+#ai-settings pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#ai-settings textarea { width: 100%; }

@@ -34,6 +34,7 @@ test('FASE 3: extensão instalada, login, UI e áudio após expiração/reload/o
     if (path === '/auth/logout') { revoked = true; return route.fulfill({ json: { success: true } }); }
     assert.equal(req.headers().authorization, `Bearer ${token}`);
     if (revoked || path === '/transcribe' && expireUpload) return route.fulfill({ status: 401, json: { error: { code: 'AUTH_SESSION_EXPIRED' } } });
+    if (path === '/medical-commands') return route.fulfill({ json: { success: true, data: { source: 'database', doctorUserId: backendUser.id, commands: [{ id: `command-${backendUser.id}`, doctorUserId: backendUser.id, label: 'Cisto simples', exams: ['mama'], aliases: ['cisto simples'], replacement: backendUser.id === user.id ? 'FRASE A' : 'FRASE B', active: true }] } } });
     if (path === '/auth/me') return route.fulfill({ json: { success: true, data: { user: backendUser } } });
     if (path === '/transcribe') {
       uploads++;
@@ -69,6 +70,7 @@ test('FASE 3: extensão instalada, login, UI e áudio após expiração/reload/o
     await login('wrong');
     await page.getByText('Login ou senha inválidos.', { exact: true }).waitFor();
     assert.equal(await page.locator('.ev-password').inputValue(), '');
+    assert.equal(await execute('EdenVoice.PersonalCommands.snapshot()'), null);
     assert.equal(await worker.evaluate(async () => !!(await chrome.storage.local.get('edenVoiceSession')).edenVoiceSession), false);
   });
   await t.test('login DOCTOR mostra ditado e nome; segredo restrito ao worker', async () => {
@@ -155,8 +157,10 @@ test('FASE 3: extensão instalada, login, UI e áudio após expiração/reload/o
     assert.equal((await execute('EdenVoice.Auth.validateSession()')).state, 'unauthenticated');
     await page.locator('.ev-login-form').waitFor({ state: 'visible' });
     await login(); await page.getByText(user.name, { exact: true }).waitFor();
+    assert.equal(await execute(`(async () => { const medicalCommands = await EdenVoice.PersonalCommands.load(); return EdenVoice.processMedicalCommands('cisto simples', {}, console, { examName: 'mama', medicalCommands }); })()`), 'FRASE A');
     await page.getByRole('button', { name: 'Sair', exact: true }).click();
     await page.locator('.ev-login-form').waitFor({ state: 'visible' });
+    assert.equal(await execute('EdenVoice.PersonalCommands.snapshot()'), null);
     assert.equal(await worker.evaluate(async () => !!(await chrome.storage.local.get('edenVoiceSession')).edenVoiceSession), false);
     assert.ok(!logs.some(line => line.includes(token) || line.includes('correct-password')));
   });
@@ -164,6 +168,8 @@ test('FASE 3: extensão instalada, login, UI e áudio após expiração/reload/o
     backendUser = { ...user, id: 'other-doctor', name: 'Dra. Outra' };
     await login();
     await page.getByText(backendUser.name, { exact: true }).waitFor();
+    assert.equal(await execute(`(async () => { const medicalCommands = await EdenVoice.PersonalCommands.load(); return EdenVoice.processMedicalCommands('cisto simples', {}, console, { examName: 'mama', medicalCommands }); })()`), 'FRASE B');
+    assert.ok(!(await execute('JSON.stringify(EdenVoice.PersonalCommands.snapshot())')).includes('FRASE A'));
     assert.deepEqual(await execute('EdenVoice.AudioStore.getRecentRecordings()'), []);
     assert.equal(await execute(`(async () => { try { await EdenVoice.AudioStore.getRecording(${JSON.stringify(id)}); return true; } catch { return false; } })()`), false);
     assert.equal(await execute(`(async () => { try { await EdenVoice.AudioStore.updateRecording(${JSON.stringify(id)}, { status: 'pending' }); return true; } catch { return false; } })()`), false);

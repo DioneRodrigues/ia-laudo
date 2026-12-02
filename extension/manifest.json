@@ -35,6 +35,7 @@
         "content/medicalCommandCatalog.js",
         "content/authService.js",
         "content/apiClient.js",
+        "content/personalCommands.js",
         "services/commandProcessor.generated.js",
         "services/recordingProcessor.js",
         "content/ui.js",

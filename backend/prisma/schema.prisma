@@ -25,6 +25,9 @@ model User {
   lastLoginAt        DateTime?       @db.Timestamptz(3)
   doctorProfile      DoctorProfile?  @relation("DoctorOwner")
   profilesUpdated    DoctorProfile[] @relation("ProfileEditor")
+  audioRecordings    AudioRecording[]
+  vocabularyTerms    DoctorVocabularyTerm[]
+  medicalCommands    MedicalCommand[]
   sessions           Session[]
   auditEvents        AuditEvent[]
 }
@@ -75,4 +78,90 @@ model AuditEvent {
 
   @@index([actorUserId])
   @@index([createdAt])
+}
+
+model MedicalCommand {
+  id            String @id @default(uuid()) @db.Uuid
+  doctorUserId  String @db.Uuid
+  label         String @db.VarChar(200)
+  replacement   String @db.Text
+  examContextId String @db.VarChar(30)
+  active        Boolean @default(true)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  createdBy     String? @db.Uuid
+  updatedBy     String? @db.Uuid
+  doctor        User @relation(fields: [doctorUserId], references: [id], onDelete: Restrict)
+  aliases       MedicalCommandAlias[]
+
+  @@index([doctorUserId, active, examContextId])
+}
+
+model MedicalCommandAlias {
+  id               String @id @default(uuid()) @db.Uuid
+  medicalCommandId String @db.Uuid
+  alias            String @db.VarChar(300)
+  normalizedAlias  String @db.VarChar(300)
+  active           Boolean @default(true)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+  medicalCommand   MedicalCommand @relation(fields: [medicalCommandId], references: [id], onDelete: Cascade)
+
+  @@unique([medicalCommandId, normalizedAlias])
+  @@index([normalizedAlias, active])
+}
+
+model DoctorVocabularyTerm {
+  id String @id @default(uuid()) @db.Uuid
+  doctorUserId String @db.Uuid
+  term String @db.VarChar(200)
+  normalizedTerm String @db.VarChar(200)
+  active Boolean @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  createdBy String? @db.Uuid
+  updatedBy String? @db.Uuid
+  doctor User @relation(fields: [doctorUserId], references: [id], onDelete: Restrict)
+  @@unique([doctorUserId, normalizedTerm])
+  @@index([doctorUserId, active])
+}
+
+model PromptTemplate {
+  id String @id @default(uuid()) @db.Uuid
+  key String @db.VarChar(100)
+  name String @db.VarChar(200)
+  version Int
+  content String @db.Text
+  active Boolean @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdBy String? @db.Uuid
+  activatedAt DateTime? @db.Timestamptz(3)
+  activatedBy String? @db.Uuid
+  @@unique([key, version])
+  @@index([key, active])
+}
+
+model AudioRecording {
+  id String @id @default(uuid()) @db.Uuid
+  recordingId String @unique @db.VarChar(100)
+  doctorUserId String @db.Uuid
+  storageKey String @unique @db.VarChar(300)
+  originalFilename String? @db.VarChar(255)
+  mimeType String @db.VarChar(100)
+  sizeBytes Int
+  durationMs Int?
+  sha256 String @db.VarChar(64)
+  status String @default("RECEIVED") @db.VarChar(30)
+  examName String? @db.VarChar(1000)
+  examContextId String? @db.VarChar(30)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  retentionUntil DateTime? @db.Timestamptz(3)
+  deletedAt DateTime? @db.Timestamptz(3)
+  deleteReason String? @db.VarChar(100)
+  processingToken String? @db.Uuid
+  processingUntil DateTime? @db.Timestamptz(3)
+  doctor User @relation(fields: [doctorUserId], references: [id], onDelete: Restrict)
+  @@index([doctorUserId, createdAt])
+  @@index([deletedAt, retentionUntil])
 }

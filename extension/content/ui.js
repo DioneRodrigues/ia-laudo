@@ -39,12 +39,12 @@
         <div class="ev-clinical" hidden>
         <nav class="ev-tabs" role="tablist" aria-label="Seções do Eden Voice">
           <button type="button" class="ev-tab" role="tab" id="ev-tab-dictation" aria-controls="ev-view-dictation" aria-selected="true">Ditado</button>
-          <button type="button" class="ev-tab" role="tab" id="ev-tab-masks" aria-controls="ev-view-masks" aria-selected="false">Máscaras</button>
+          <button type="button" class="ev-tab" role="tab" id="ev-tab-masks" aria-controls="ev-view-masks" aria-selected="false">Meus comandos</button>
           <button type="button" class="ev-tab" role="tab" id="ev-tab-history" aria-controls="ev-view-history" aria-selected="false">Histórico</button>
         </nav>
         <button type="button" class="ev-pending" hidden></button>
         <section class="ev-history-view" id="ev-view-history" role="tabpanel" aria-labelledby="ev-tab-history" hidden aria-label="Histórico local de transcrições"><div class="ev-history-content"></div></section>
-        <section class="ev-mask-view" id="ev-view-masks" role="tabpanel" aria-labelledby="ev-tab-masks" hidden aria-label="Máscaras médicas disponíveis"><div class="ev-mask-content"></div></section>
+        <section class="ev-mask-view" id="ev-view-masks" role="tabpanel" aria-labelledby="ev-tab-masks" hidden aria-label="Meus comandos médicos"><div class="ev-mask-content"></div></section>
         <div class="ev-body" id="ev-view-dictation" role="tabpanel" aria-labelledby="ev-tab-dictation">
           <div class="ev-session">
             <div class="ev-state-icon">${icon('mic')}</div>

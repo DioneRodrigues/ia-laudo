@@ -274,26 +274,20 @@
     ui?.showCommands();
     const target = ui?.commandsContent();
     if (!target || !EV.MedicalCommandCatalog) return;
-    const render = (options) => EV.MedicalCommandCatalog.render(target, options);
+    const owner = EV.Auth.getCurrentUser()?.id;
+    const valid = () => owner === EV.Auth.getCurrentUser()?.id && EV.Auth.canAccess();
+    const render = options => { if (valid()) EV.MedicalCommandCatalog.render(target, options); };
     render({ loading: true });
     try {
-      const response = await EV.ApiClient.request({ path: '/medical-commands', method: 'GET' });
-      const data = response.data;
-      if (!response.ok) throw new Error(response.error || `Não foi possível carregar as máscaras (HTTP ${response.status}).`);
-      if (data?.success !== true || !Array.isArray(data.commands)) {
-        throw new Error(typeof data?.error === 'string' ? data.error : `Não foi possível carregar as máscaras (HTTP ${response.status}).`);
-      }
-      const commands = data.commands.filter((command) => command
-        && typeof command.id === 'string' && typeof command.label === 'string'
-        && typeof command.category === 'string' && Array.isArray(command.aliases)
-        && command.aliases.every((alias) => typeof alias === 'string')
-        && typeof command.replacement === 'string');
-      render({ commands, onRetry: showMedicalCommands });
-    } catch (failure) {
-      render({ error: failure instanceof TypeError
-        ? 'Não foi possível acessar o catálogo. Verifique a conexão com o backend.'
-        : failure.message, onRetry: showMedicalCommands });
-    }
+      if (EV.Auth.getCurrentUser()?.role !== 'DOCTOR') { render({ error: 'Use Usuários / Médicos no painel administrativo para gerenciar comandos.' }); return; }
+      const commands = await EV.PersonalCommands.list();
+      await EV.PersonalCommands.load();
+      render({ commands, source: EV.PersonalCommands.snapshot()?.source, onRetry: showMedicalCommands,
+        onSave: async (command, body) => {
+          if (!valid()) throw new Error('A sessão mudou.');
+          await EV.PersonalCommands.save(command, body); if (valid()) await showMedicalCommands();
+        } });
+    } catch (failure) { render({ error: failure.message, onRetry: showMedicalCommands }); }
   };
   const invalidate = () => {
     const stage = currentRecording?.currentStage || 'recording';
@@ -373,6 +367,7 @@
   window.addEventListener('eden-auth-audio-preserved', () => { preservedAudio = true; draw(); });
   window.addEventListener('eden-auth-changed', async () => {
     const nextOwner = EV.Auth.getCurrentUser()?.id;
+    if (!EV.Auth.canAccess() || nextOwner !== lastOwnerId) ui?.commandsContent()?.replaceChildren();
     if (nextOwner && lastOwnerId && nextOwner !== lastOwnerId) {
       if (['recording', 'paused'].includes(state)) await stop();
       reset(); preservedAudio = false;

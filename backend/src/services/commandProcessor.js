@@ -909,8 +909,8 @@ export function createMedicalCommandProcessor(commands) {
 
     const allowedCommands = commands.filter(
       (command) =>
-        command.exams?.includes("global") ||
-        (examContext.id !== null && command.exams?.includes(examContext.id)),
+        command.active !== false && (command.exams?.includes("global") ||
+        (examContext.id !== null && command.exams?.includes(examContext.id))),
     );
 
     logger.info(
@@ -959,6 +959,7 @@ export function createMedicalCommandProcessor(commands) {
 
       applied.push({
         id: command.id,
+        ...(command.doctorUserId ? { medicalCommandId: command.id, doctorUserId: command.doctorUserId, executed: true, negated: false } : {}),
         label: command.label || command.id,
         alias,
         detectedText,

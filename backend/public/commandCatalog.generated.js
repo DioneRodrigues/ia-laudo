@@ -1,0 +1,77 @@
+(() => {
+  const EV = globalThis.EdenVoice ||= {};
+  const el = (tag, className, text) => {
+    const n = document.createElement(tag); if (className) n.className = className;
+    if (text != null) n.textContent = text; return n;
+  };
+  const contexts = [['mama', 'Mama'], ['tireoide', 'Tireoide'], ['transvaginal', 'Transvaginal'], ['abdome', 'Abdome'], ['global', 'Global (todos os exames)']];
+  const button = (text, action) => { const n = el('button', 'ev-mask-retry', text); n.type = 'button'; n.onclick = action; return n; };
+  function render(container, { commands = [], loading = false, error = '', onRetry = () => {}, onSave, onAudit, source } = {}) {
+    container.replaceChildren();
+    container.append(el('h2', '', 'Meus comandos'));
+    if (loading) { container.append(el('p', '', 'Carregando comandos…')); return; }
+    if (error) { container.append(el('p', 'ev-mask-error', error), button('Tentar novamente', onRetry)); return; }
+    if (source === 'legacy') container.append(el('p', 'ev-mask-message', 'O ditado está usando o catálogo legado. Seus comandos salvos serão usados quando o servidor ativar o catálogo pessoal.'));
+    const message = el('p', 'ev-mask-error'); message.setAttribute('role', 'alert'); container.append(message);
+    const editor = el('div', 'ev-command-editor'); container.append(editor);
+    const edit = (command = {}) => {
+      editor.replaceChildren();
+      const form = el('form', 'ev-command-form');
+      const field = (title, input) => { const label = el('label', 'ev-command-field', title); label.append(input); form.append(label); return input; };
+      const label = field('Nome', el('input')); label.value = command.label || ''; label.required = true; label.maxLength = 200;
+      const exam = field('Contexto do exame', el('select'));
+      for (const [value, title] of contexts) { const option = el('option', '', title); option.value = value; exam.append(option); }
+      exam.value = command.examContextId || 'mama';
+      const aliases = el('div', 'ev-command-aliases'); form.append(el('p', '', 'Expressões reconhecidas'), aliases);
+      function addAlias(value = '') {
+        const row = el('div', 'ev-command-alias-row'), input = el('input');
+        input.value = value; input.required = true; input.maxLength = 300; input.setAttribute('aria-label', 'Expressão reconhecida');
+        row.append(input, button('Remover expressão', () => row.remove())); aliases.append(row);
+      }
+      (command.aliases?.length ? command.aliases : ['']).forEach(addAlias);
+      form.append(button('Adicionar expressão', () => addAlias()));
+      const replacement = field('Texto inserido', el('textarea')); replacement.rows = 9; replacement.required = true; replacement.maxLength = 30000; replacement.value = command.replacement || '';
+      const active = field('Ativo', el('input')); active.type = 'checkbox'; active.checked = command.active !== false;
+      const submit = el('button', 'ev-mask-retry', 'Salvar'); submit.type = 'submit';
+      const localError = el('p', 'ev-mask-error'); localError.setAttribute('role', 'alert');
+      form.append(submit, button('Cancelar', () => editor.replaceChildren()), localError);
+      form.onsubmit = async event => {
+        event.preventDefault(); submit.disabled = true; localError.textContent = '';
+        try {
+          await onSave(command, { label: label.value, examContextId: exam.value, aliases: [...aliases.querySelectorAll('input')].map(n => n.value), replacement: replacement.value, active: active.checked });
+        } catch (e) { localError.textContent = e.message; submit.disabled = false; }
+      };
+      editor.append(form); label.focus();
+    };
+    if (onSave) container.insertBefore(button('Novo comando', () => edit()), editor);
+    if (!commands.length) container.append(el('p', 'ev-mask-message', 'Nenhum comando cadastrado para este médico.'));
+    const search = el('input', 'ev-mask-search'); search.type = 'search'; search.placeholder = 'Buscar por nome ou expressão'; search.setAttribute('aria-label', 'Buscar comandos'); container.append(search);
+    const results = el('div', 'ev-mask-results'); container.append(results);
+    const draw = () => {
+      results.replaceChildren();
+      for (const command of commands.filter(c => [c.label, ...c.aliases].join(' ').toLocaleLowerCase('pt-BR').includes(search.value.toLocaleLowerCase('pt-BR')))) {
+        const card = el('details', 'ev-mask-card'), summary = el('summary', 'ev-mask-summary');
+        summary.append(el('strong', '', command.label), el('span', '', `${command.category || command.examContextId} · ${command.active === false ? 'Inativo' : 'Ativo'}`)); card.append(summary);
+        const body = el('div', 'ev-mask-card-body');
+        body.append(el('p', '', `Expressões: ${command.aliases.join(' · ')}`), el('pre', 'ev-mask-replacement', command.replacement));
+        if (command.updatedAt) body.append(el('p', '', `Última alteração: ${new Date(command.updatedAt).toLocaleString('pt-BR')}`));
+        if (onSave) {
+          body.append(button('Editar', () => edit(command)), button(command.active ? 'Inativar' : 'Ativar', async event => {
+            event.currentTarget.disabled = true;
+            try { await onSave(command, { active: !command.active }); } catch (e) { message.textContent = e.message; event.target.disabled = false; }
+          }));
+        }
+        if (onAudit) body.append(button('Ver auditoria', async () => {
+          try {
+            const events = await onAudit(command); const audit = el('div');
+            for (const event of events) audit.append(el('p', '', `${new Date(event.createdAt).toLocaleString('pt-BR')} · ${event.action} · Ator: ${event.actorUserId || '—'} · ${JSON.stringify(event.metadata)}`));
+            body.querySelector('.ev-command-audit')?.remove(); audit.className = 'ev-command-audit'; body.append(audit);
+          } catch (e) { message.textContent = e.message; }
+        }));
+        card.append(body); results.append(card);
+      }
+    };
+    search.oninput = draw; draw();
+  }
+  EV.MedicalCommandCatalog = Object.freeze({ render });
+})();

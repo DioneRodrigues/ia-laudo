@@ -31,7 +31,7 @@ export async function prepareClinicalDictationWithAI(originalText, context, logg
       });
       classification = await Promise.race([deadline, Promise.resolve().then(() => classifier({
         segments, examContext: { name: exam.label || '', id: exam.id }, protectedCommands: commands,
-        signal: controller.signal, timeoutMs: config.TIMEOUT_MS,
+        signal: controller.signal, timeoutMs: config.TIMEOUT_MS, prompt: context.clinicalFilterPrompt, onPromptUsed: context.onClinicalPromptUsed,
       }))]);
       validateClassification(segments, classification);
       aiStatus = { ...aiStatus, state: 'completed', code: null, status: 200, reason: null };

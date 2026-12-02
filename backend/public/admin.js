@@ -52,6 +52,7 @@
 
   let logs = [], selectedId = null;
   function renderDetails(log) {
+    EdenAdminAudio.release();
     const panel = $('#detail-panel'); panel.replaceChildren();
     const heading = node('div', 'detail-head');
     const title = node('div');
@@ -82,6 +83,16 @@
       const field = node('div', 'detail-field'); field.append(node('span', '', label), node('strong', '', value)); metadata.append(field);
     }
     panel.append(metadata);
+    const serverAudio = node('section', 'detail-section'); EdenAdminAudio.mount(serverAudio, log.serverAudio); panel.append(serverAudio);
+    const ai = log.aiConfiguration;
+    const aiSection = node('div');
+    aiSection.append(node('p', '', `Perfil IA: ${ai ? ai.doctorProfileApplied ? 'Aplicado' : 'Não aplicado' : 'Não disponível'}`),
+      node('p', '', `Prompt de transcrição: ${ai?.transcription?.promptVersion ? `v${ai.transcription.promptVersion}` : 'Legado / Não disponível'} · Fonte: ${ai?.transcription?.promptSource || 'Não disponível'}`),
+      node('p', '', `Prompt do filtro: ${ai?.clinicalFilter?.promptVersion ? `v${ai.clinicalFilter.promptVersion}` : 'Legado / Não utilizado'} · Fonte: ${ai?.clinicalFilter?.promptSource || 'Não disponível'}`),
+      node('p', '', `Vocabulário individual: ${ai?.vocabularyCount ?? 'Não disponível'} termos · Medical Commands disponíveis: ${ai?.medicalCommandsAvailable ?? 'Não disponível'}`));
+    if (ai?.degradation?.length) aiSection.append(node('p', 'error', `Contexto degradado: ${ai.degradation.join(', ')}`));
+    const aiTechnical = node('details'); aiTechnical.append(node('summary', '', 'Detalhes técnicos da IA'), node('pre', '', JSON.stringify(ai || {}, null, 2)));
+    aiSection.append(aiTechnical); panel.append(section('Configurações de IA utilizadas', aiSection));
     if (!log.exam?.contextId) panel.append(node('p', 'error', '⚠ Exame não identificado. Comandos médicos específicos desabilitados.'));
     const diagnostics = log.audio?.diagnostics;
     const diagnosisNames = { ok: 'Áudio válido', silent: 'Nenhuma fala detectada', track_muted: 'Microfone sem áudio', track_ended: 'Microfone desconectado', too_short: 'Áudio muito curto', empty_blob: 'Gravação vazia', decode_failed: 'Análise local indisponível', unknown: 'Não disponível' };
@@ -120,7 +131,7 @@
     if (!measures.childElementCount) measures.append(node('p', '', 'Não disponível'));
     panel.append(section('Medidas identificadas e cálculo de volume', measures));
     const checkpoints = node('ol');
-    const stageNames = { capture: 'Áudio capturado', storage: 'Áudio persistido', audio_validation: 'Validação do áudio', transcription: 'Transcrição', clinical_filter: 'Filtro clínico', measurements: 'Medidas processadas', commands: 'Comandos processados', insertion: 'Texto inserido no Eden', 'eden-editor': 'Inserção no Eden', eden_submission: 'Envio do relatório no Eden', context: 'Contexto do exame', 'command-processing': 'Comandos médicos' };
+    const stageNames = { capture: 'Áudio capturado', storage: 'Áudio persistido', audio_storage: 'Áudio preservado no servidor', audio_validation: 'Validação do áudio', transcription: 'Transcrição', clinical_filter: 'Filtro clínico', measurements: 'Medidas processadas', commands: 'Comandos processados', insertion: 'Texto inserido no Eden', 'eden-editor': 'Inserção no Eden', eden_submission: 'Envio do relatório no Eden', context: 'Contexto do exame', 'command-processing': 'Comandos médicos' };
     for (const checkpoint of log.processing?.checkpoints || []) checkpoints.append(node('li', '', `${checkpoint.status === 'success' ? '✓' : checkpoint.status === 'failed' ? '✕' : '—'} ${stageNames[checkpoint.stage] || checkpoint.stage} · tentativa ${checkpoint.attempt ?? '—'}${checkpoint.code ? ` · ${checkpoint.code}` : ''}`));
     if (!checkpoints.childElementCount) checkpoints.append(node('li', '', 'Não disponível'));
     panel.append(section('Etapas do processamento', checkpoints));
@@ -132,7 +143,7 @@
       const item = node('li', 'command-card');
       item.append(node('strong', '', command.label || command.id));
       item.append(node('p', '', `Detectado: “${command.detectedText || ''}”`));
-      item.append(node('p', '', `ID: ${command.id || 'Não disponível'} · Negado: ${command.negated == null ? 'Não disponível' : command.negated ? 'Sim' : 'Não'} · Executado: ${command.execute == null ? 'Não disponível' : command.execute ? 'Sim' : 'Não'}`));
+      item.append(node('p', '', `ID: ${command.medicalCommandId || command.id || 'Não disponível'} · Médico proprietário: ${command.doctorUserId || 'Legado'} · Negado: ${command.negated == null ? 'Não disponível' : command.negated ? 'Sim' : 'Não'} · Executado: ${(command.executed ?? command.execute) == null ? 'Não disponível' : (command.executed ?? command.execute) ? 'Sim' : 'Não'}`));
       item.append(node('p', '', `Alias: “${command.alias || ''}”`));
       item.append(node('p', 'replacement', command.replacement || ''));
       commandList.append(item);
@@ -183,11 +194,12 @@
     const active = list.querySelector('[aria-current="true"]'); active?.setAttribute('aria-current', 'true');
     renderDetails(selected);
   }
-  async function refresh() {
-    try { logs = (await api('logs')).logs; renderList(); $('#dashboard-error').hidden = true; }
+  async function refresh(automatic = false) {
+    try { logs = EdenAdminAudio.authenticated() ? (await EdenAdminAudio.json('/admin/transcription-logs')).logs : (await api('logs')).logs; if (!automatic || !EdenAdminAudio.hasPlayer()) renderList(); $('#dashboard-error').hidden = true; }
     catch (error) { $('#dashboard-error').textContent = error.message; $('#dashboard-error').hidden = false; }
   }
   async function show() {
+    if (EdenAdminAudio.authenticated()) { loginView.hidden = true; unconfigured.hidden = true; dashboard.hidden = false; await refresh(); return { authenticated: true }; }
     const session = await api('session');
     $('#logout').hidden = !session.authenticated;
     loginView.hidden = session.authenticated || !session.configured;
@@ -221,5 +233,6 @@
     catch (error) { $('#dashboard-error').textContent = error.message; $('#dashboard-error').hidden = false; }
   };
   void show().catch((error) => { $('#login-error').textContent = error.message; $('#login-error').hidden = false; loginView.hidden = false; });
-  window.setInterval(() => { if (!dashboard.hidden) void refresh(); }, 5000);
+  window.addEventListener('eden-admin-session', () => { void show(); });
+  window.setInterval(() => { if (!dashboard.hidden) void refresh(true); }, 5000);
 })();

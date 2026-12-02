@@ -1,3 +1,6 @@
+import adminRecordingRoutes from '../routes/adminRecordings.js';
+import adminAiRoutes from '../routes/adminAi.js';
+import personalMedicalCommandRoutes from '../routes/personalMedicalCommands.js';
 import rateLimit from '@fastify/rate-limit';
 import { createAuthService, fail } from '../services/authService.js';
 import authRoutes from '../routes/auth.js';
@@ -10,7 +13,7 @@ export function requireRole(role) {
   };
 }
 
-export default async function authPlugin(app, { database, sessionOptions }) {
+export default async function authPlugin(app, { database, sessionOptions, recordings, store }) {
   const auth = createAuthService(database, sessionOptions);
   app.decorateRequest('user', null);
   app.decorateRequest('session', null);
@@ -26,4 +29,7 @@ export default async function authPlugin(app, { database, sessionOptions }) {
   await app.register(rateLimit, { global: false, max: 5, timeWindow: '1 minute' });
   await app.register(authRoutes, { auth });
   await app.register(adminUserRoutes, { database });
+  await app.register(personalMedicalCommandRoutes, { database });
+  await app.register(adminAiRoutes, { database });
+  if (recordings) await app.register(adminRecordingRoutes, { database, recordings, store });
 }

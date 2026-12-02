@@ -26,7 +26,7 @@ test('PostgreSQL: migration, constraints, relations, bootstrap and health', asyn
   migrate(); // Reapplying deploy must be a no-op.
   assert.equal((await database.$queryRaw`SELECT 1 AS value`)[0].value, 1);
   const migration = await database.$queryRawUnsafe(`SELECT migration_name, finished_at FROM "${schema}"."_prisma_migrations"`);
-  assert.equal(migration.length, 1);
+  assert.equal(migration.length, 4);
   assert.ok(migration[0].finished_at);
 
   const password = randomBytes(24).toString('base64url');

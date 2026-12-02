@@ -26,7 +26,7 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
 
   const mergeMetadata = (log, input) => {
     const metadata = sanitizeMonitoring(input);
-    if (metadata.recordingId) log.recordingId = metadata.recordingId;
+    if (metadata.recordingId && !log.serverAudio) log.recordingId = metadata.recordingId;
     log.audio = { ...log.audio, ...Object.fromEntries(Object.entries(metadata.audio).filter(([, v]) => v !== undefined)) };
     if (input?.processing) log.processing = metadata.processing;
     if (input?.insertion) log.insertion = metadata.insertion;
@@ -87,6 +87,12 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
       trim();
       return { id, token };
     },
+    serverAudio(id, metadata) { const log = get(id); if (log) { log.serverAudio = structuredClone(metadata); log.recordingId = metadata.recordingId; } },
+    serverAudioFor(id) { return get(id)?.serverAudio; },
+    aiConfiguration(id, metadata) {
+      const log = get(id); if (!log) return false;
+      log.aiConfiguration = structuredClone(metadata); return true;
+    },
     addTranscript(id, { originalText, filteredText, filterDetails, clinicalFilter, systemCommands, measurements, finalText, commands, durationMs }) {
       const log = get(id);
       if (!log) return false;
@@ -105,13 +111,16 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
       log.transcription.durationMs = Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : 0;
       log.commands = Array.isArray(commands) ? commands.slice(0, 1000).map((command) => ({
         id: safeString(command?.id, 200) || '',
+        medicalCommandId: safeString(command?.medicalCommandId, 200) || null,
+        doctorUserId: log.doctorUserId || null,
+        executed: command?.executed ?? command?.execute ?? true,
         label: safeString(command?.label, 1000) || '',
         alias: safeString(command?.alias, 1000) || '',
         detectedText: safeString(command?.detectedText, 5000) || '',
         negated: command?.negated ?? false, execute: command?.execute ?? true,
         replacement: safeString(command?.replacement, 30000) || '',
       })) : [];
-      log.commandCandidates = (filterDetails?.commandCandidates || []).map(candidate => ({ ...candidate, execute: log.commands.some(c => c.id === candidate.id && c.detectedText === candidate.detectedText) && !candidate.negated, replacement: MEDICAL_COMMANDS.find(c => c.id === candidate.id)?.replacement || '' }));
+      log.commandCandidates = (filterDetails?.commandCandidates || []).map(candidate => ({ ...candidate, execute: log.commands.some(c => c.id === candidate.id && c.detectedText === candidate.detectedText) && !candidate.negated, replacement: candidate.replacement ?? MEDICAL_COMMANDS.find(c => c.id === candidate.id)?.replacement ?? '' }));
       log.finalText = safeString(finalText) || '';
       log.status = 'processing';
       return true;

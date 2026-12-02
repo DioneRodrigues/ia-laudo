@@ -38,10 +38,14 @@ export default async function adminRoutes(app, { store, password, sessionSecret,
     .header('Cache-Control', 'no-store')
     .header('X-Content-Type-Options', 'nosniff')
     .header('Referrer-Policy', 'no-referrer')
-    .header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    .header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
   const requireSession = async (request, reply) => {
     if (!validSession(request)) return reply.code(401).send({ success: false, error: 'Sessão administrativa necessária.' });
   };
+
+  for (const [route, file] of [['/admin/audio.js', join(publicDir, 'audio.js')], ['/admin/ai.js', join(publicDir, 'ai.js')], ['/admin/commands.js', join(publicDir, 'commands.js')], ['/admin/commandCatalog.js', join(publicDir, 'commandCatalog.generated.js')]]) {
+    app.get(route, async (_request, reply) => { securityHeaders(reply); return reply.type('text/javascript; charset=utf-8').send(await readFile(file)); });
+  }
 
   app.get('/admin', async (_request, reply) => {
     securityHeaders(reply);

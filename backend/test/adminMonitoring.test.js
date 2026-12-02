@@ -20,7 +20,7 @@ test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros',
     const path = new URL(route.request().url()).pathname;
     if (path === '/admin/api/session') return route.fulfill({ json: { success: true, authenticated: true, configured: true } });
     if (path === '/admin/api/logs') return route.fulfill({ json: { success: true, logs } });
-    const file = { '/admin': 'admin.html', '/admin/app.js': 'admin.js', '/admin/errorMessages.js': 'errorMessages.js', '/admin/styles.css': 'admin.css' }[path];
+    const file = { '/admin': 'admin.html', '/admin/app.js': 'admin.js', '/admin/audio.js': 'audio.js', '/admin/errorMessages.js': 'errorMessages.js', '/admin/styles.css': 'admin.css' }[path];
     if (!file) return route.fulfill({ status: 404 });
     return route.fulfill({ contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html', body: await readFile(new URL(`../public/${file}`, import.meta.url)) });
   });

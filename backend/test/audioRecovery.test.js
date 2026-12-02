@@ -1,3 +1,4 @@
+import { getMedicalCommandCatalog } from '../src/services/commandProcessor.js';
 import test from 'node:test';
 import { createTestAudioBlob } from './fixtures/audio.js';
 import assert from 'node:assert/strict';
@@ -58,6 +59,7 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
         await EV.AudioStore.saveRecording(row); return row.id;
       };
     }, clear);
+    await page.evaluate(commands => { EdenVoice.PersonalCommands = { load: async () => commands }; }, getMedicalCommandCatalog());
   }
   await t.test('fallback v4 sem contexto é recalculado e expõe NOT_CALLED no histórico', async () => {
     await prepare();

@@ -1034,7 +1034,7 @@
       details.exam = resolveExamMetadata(context.examName);
       details.examResolution = { source: "automatic" };
       const allowedCommands = commands.filter(
-        (command) => command.exams?.includes("global") || examContext.id !== null && command.exams?.includes(examContext.id)
+        (command) => command.active !== false && (command.exams?.includes("global") || examContext.id !== null && command.exams?.includes(examContext.id))
       );
       logger.info(
         `[Eden Voice] Exame no Eden: ${JSON.stringify(examContext.originalName)}`
@@ -1074,6 +1074,7 @@
         }
         applied.push({
           id: command.id,
+          ...command.doctorUserId ? { medicalCommandId: command.id, doctorUserId: command.doctorUserId, executed: true, negated: false } : {},
           label: command.label || command.id,
           alias,
           detectedText,
@@ -1248,11 +1249,12 @@
   // src/services/medicalCommandDetector.js
   function detectMedicalCommands(text, context = {}) {
     const exam = context.examName != null ? resolveExamContext(context.examName).id : resolveExamContext(typeof context.examContext === "string" ? context.examContext : context.examContext?.id).id;
-    const allowed = MEDICAL_COMMANDS.filter((command) => command.exams?.includes("global") || exam && command.exams?.includes(exam));
+    const allowed = (context.medicalCommands ?? MEDICAL_COMMANDS).filter((command) => command.active !== false && (command.exams?.includes("global") || exam && command.exams?.includes(exam)));
     const commands = findMedicalCommandCandidates(text, allowed, { info() {
     }, warn() {
     } }).map(({ start, end, command, alias }) => ({
       id: command.id,
+      ...command.doctorUserId ? { medicalCommandId: command.id, doctorUserId: command.doctorUserId, replacement: command.replacement, executed: false } : {},
       label: command.label || command.id,
       alias,
       detectedText: text.slice(start, end),
@@ -1475,7 +1477,8 @@
   globalThis.EdenVoice ||= {};
   globalThis.EdenVoice.detectSystemCommands = detectSystemCommands;
   globalThis.EdenVoice.detectMeasurements = detectMeasurements;
-  globalThis.EdenVoice.detectMedicalCommands = detectMedicalCommands;
-  globalThis.EdenVoice.prepareClinicalDictation = prepareClinicalDictation;
-  globalThis.EdenVoice.processMedicalCommands = processMedicalCommands;
+  globalThis.EdenVoice.detectMedicalCommands = (text, context = {}) => detectMedicalCommands(text, { ...context, medicalCommands: context.medicalCommands ?? [] });
+  globalThis.EdenVoice.prepareClinicalDictation = (text, context = {}, logger, options) => prepareClinicalDictation(text, { ...context, medicalCommands: context.medicalCommands ?? [] }, logger, options);
+  globalThis.EdenVoice.createMedicalCommandProcessor = createMedicalCommandProcessor;
+  globalThis.EdenVoice.processMedicalCommands = (text, details, logger, context = {}) => createMedicalCommandProcessor(context.medicalCommands ?? [])(text, details, logger, context);
 })();

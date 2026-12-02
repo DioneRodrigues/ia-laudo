@@ -5,6 +5,14 @@
     AUTH_SESSION_EXPIRED: ['Sua sessão expirou', 'Seu áudio foi preservado. Entre novamente para continuar o processamento.'],
     AUTH_SESSION_REVOKED: ['Sua sessão foi encerrada', 'Seu áudio foi preservado. Entre novamente para continuar o processamento.'],
     AUTH_USER_DISABLED: ['Usuário inativo', 'Seu áudio foi preservado. Entre em contato com o administrador.'],
+    AUDIO_STORAGE_UNAVAILABLE: ['Armazenamento indisponível', 'O áudio permanece no dispositivo. Tente novamente quando o servidor estiver disponível.'],
+    AUDIO_STORAGE_WRITE_FAILED: ['Falha ao salvar no servidor', 'O áudio permanece no dispositivo. Tente novamente.'],
+    AUDIO_FILE_TOO_LARGE: ['Áudio acima do limite', 'O arquivo excede o tamanho permitido pelo servidor. O áudio local foi preservado.'],
+    AUDIO_MIME_NOT_ALLOWED: ['Formato não aceito', 'O formato enviado não é aceito pelo servidor. O áudio local foi preservado.'],
+    RECORDING_CONTENT_MISMATCH: ['Gravação inconsistente', 'Este identificador já possui outro conteúdo no servidor. O áudio local foi preservado para revisão.'],
+    RECORDING_OWNERSHIP_CONFLICT: ['Gravação indisponível nesta sessão', 'Confira a conta utilizada. O áudio local foi preservado.'],
+    RECORDING_PROCESSING: ['Gravação em processamento', 'Aguarde a tentativa anterior e tente novamente.'],
+    RECORDING_AUDIO_DELETED: ['Áudio removido por retenção', 'O registro foi preservado, mas o arquivo foi removido do servidor.'],
     AUDIO_EMPTY: ['Gravação vazia', 'Nenhum áudio foi capturado. Verifique o microfone e grave novamente.'],
     AUDIO_TOO_SHORT: ['Gravação muito curta', 'Grave por pelo menos meio segundo antes de finalizar.'],
     AUDIO_SILENT: ['Nenhuma fala foi detectada', 'A gravação foi concluída, mas não detectamos áudio suficiente. Verifique se o microfone está conectado, selecionado corretamente e sem mudo antes de gravar novamente.'],
@@ -33,7 +41,7 @@
     return { title, message };
   }
   function createProcessingError(stage, error = {}) {
-    if (!['authentication', 'capture', 'microphone', 'recording', 'storage', 'audio_validation', 'transcription', 'clinical_filter', 'measurements', 'commands', 'command-processing', 'insertion', 'eden-editor', 'eden_submission', 'context', 'recovery'].includes(stage)) stage = 'unknown';
+    if (!['authentication', 'capture', 'microphone', 'recording', 'storage', 'audio_storage', 'audio_validation', 'transcription', 'clinical_filter', 'measurements', 'commands', 'command-processing', 'insertion', 'eden-editor', 'eden_submission', 'context', 'recovery'].includes(stage)) stage = 'unknown';
     const aliases = { HTTP_502: 'BACKEND_502', HTTP_503: 'BACKEND_503', HTTP_504: 'BACKEND_504', TIMEOUT: 'TRANSCRIPTION_TIMEOUT', FILTER_FAILED: 'CLINICAL_FILTER_ERROR', INVALID_BLOB: 'AUDIO_EMPTY' };
     const code = aliases[error.code] || error.code || (error.name === 'AbortError' ? 'TRANSCRIPTION_TIMEOUT' : stage === 'eden_submission' ? 'EDEN_SUBMISSION_ERROR' : stage === 'eden-editor' || stage === 'insertion' ? 'EDEN_INSERTION_ERROR' : 'PROCESS_FAILED');
     const friendly = getUserFriendlyError({ code });

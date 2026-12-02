@@ -122,7 +122,7 @@
           const code = data?.code || data?.error?.code || response.code || (response.status === 0 ? (navigator.onLine === false ? 'NETWORK_OFFLINE' : 'NETWORK_ERROR') : [502, 503, 504].includes(response.status) ? `BACKEND_${response.status}` : `HTTP_${response.status}`);
           if (code.startsWith('AUTH_')) stage = 'authentication';
           throw Object.assign(failure(response.error || data?.error?.message || (typeof data?.error === 'string' ? data.error : 'Falha na transcrição.'), code,
-            ['TRANSCRIPTION_EMPTY', 'BACKEND_502', 'BACKEND_503', 'BACKEND_504', 'NETWORK_ERROR', 'NETWORK_OFFLINE', 'TRANSCRIPTION_TIMEOUT'].includes(code)), { technical: { ...data?.errorDetail?.technical, httpStatus: response.status }, timestamp: data?.errorDetail?.timestamp });
+            ['AUDIO_STORAGE_UNAVAILABLE', 'AUDIO_STORAGE_WRITE_FAILED', 'RECORDING_PROCESSING', 'TRANSCRIPTION_EMPTY', 'BACKEND_502', 'BACKEND_503', 'BACKEND_504', 'NETWORK_ERROR', 'NETWORK_OFFLINE', 'TRANSCRIPTION_TIMEOUT'].includes(code)), { technical: { ...data?.errorDetail?.technical, httpStatus: response.status }, timestamp: data?.errorDetail?.timestamp });
         }
         if (typeof data.text !== 'string' || (!data.text.trim() && !data.originalText?.trim())) throw failure('Nenhuma fala foi reconhecida. Resposta do backend sem text válido.', 'TRANSCRIPTION_EMPTY', true);
         // commandProcessor already runs in POST /transcribe. Persist its complete result with the raw text.
@@ -143,14 +143,16 @@
       if (row.pipelineVersion !== 5 || typeof row.transcription.processedText !== 'string') {
         await checkpoint({ status: 'processing' });
         const details = {};
+        const medicalCommands = EV.PersonalCommands ? await EV.PersonalCommands.load() : [];
+        const commandContext = { examName: row.exam.name, medicalCommands };
         stage = 'clinical_filter';
         const clinical = row.pipelineVersion === 5 && row.clinicalFilter && typeof row.transcription.measurementText === 'string'
           ? { text: row.transcription.measurementText, filteredText: row.transcription.filteredText, clinicalFilter: row.clinicalFilter,
               filterDetails: row.filterDetails, systemCommands: row.systemCommands, measurements: row.measurements, pipelineVersion: row.pipelineVersion }
-          : EV.prepareClinicalDictation(row.transcription.originalText, { examName: row.exam.name }, console,
+          : EV.prepareClinicalDictation(row.transcription.originalText, commandContext, console,
               row.clinicalFilter && (row.pipelineVersion === 5 || row.clinicalFilter.mode === 'ai') ? { classification: { segments: row.clinicalFilter.segments }, mode: row.clinicalFilter.mode } : {});
         stage = 'commands';
-        const processedText = EV.processMedicalCommands(clinical.text, details, { info() {}, warn() {} }, { examName: row.exam.name });
+        const processedText = EV.processMedicalCommands(clinical.text, details, { info() {}, warn() {} }, commandContext);
         if (typeof processedText !== 'string' || (clinical.text.trim() && !processedText.trim())) throw failure('Resultado dos comandos inválido; transcrição preservada.', 'COMMAND_PROCESSING_FAILED');
         await checkpoint({ pipelineVersion: clinical.pipelineVersion, filterDetails: clinical.filterDetails, clinicalFilter: clinical.clinicalFilter, systemCommands: clinical.systemCommands, measurements: clinical.measurements, transcription: { processedText, filteredText: clinical.filteredText, measurementText: clinical.text }, commands: details.commands || [], exam: { ...details.exam, name: row.exam.name } });
       }

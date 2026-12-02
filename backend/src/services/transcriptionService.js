@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
 import OpenAI from "openai";
+import { transcriptionPromptUsage } from "./promptService.js";
 import { ULTRASOUND_TRANSCRIPTION_CONTEXT } from "../config/transcriptionContext.js";
 import { ULTRASOUND_TERMS } from "../config/transcriptionVocabulary.js";
 
@@ -8,7 +9,7 @@ export function createTranscriptionService({
   logger = console,
   createClient = (options) => new OpenAI(options),
 } = {}) {
-  return async function transcribeAudio(filePath, { signal } = {}) {
+  return async function transcribeAudio(filePath, { signal, prompt, onPromptUsed } = {}) {
     if (!env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY ausente");
     const flag = (env.TRANSCRIPTION_MEDICAL_CONTEXT_ENABLED ?? "true").trim().toLowerCase();
     if (flag !== "true" && flag !== "false") {
@@ -34,15 +35,16 @@ export function createTranscriptionService({
       const request = {
         file,
         model,
-        ...(enabled ? { prompt: ULTRASOUND_TRANSCRIPTION_CONTEXT } : {}),
+        ...(enabled ? { prompt: prompt?.content ?? ULTRASOUND_TRANSCRIPTION_CONTEXT } : {}),
       };
       // O body explícito segue a documentação e permite os campos novos no SDK 6.49.
+      onPromptUsed?.(transcriptionPromptUsage(prompt, enabled));
       const result = await client.audio.transcriptions.create(request, {
         signal,
         body: {
           ...request,
           ...(usesLanguages ? { languages: ["pt"] } : { language: "pt" }),
-          ...(enabled && usesLanguages ? { keywords: [...ULTRASOUND_TERMS] } : {}),
+          ...(enabled && usesLanguages ? { keywords: prompt?.keywords ?? [...ULTRASOUND_TERMS] } : {}),
         },
       });
       if (typeof result.text !== "string" || !result.text.trim()) {

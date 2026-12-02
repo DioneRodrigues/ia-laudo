@@ -3,7 +3,7 @@ export const createProcessingError = globalThis.EdenVoice.createProcessingError;
 const string = (v, max = 200) => typeof v === 'string' ? v.slice(0, max) : undefined;
 const number = (v) => Number.isFinite(v) && v >= 0 ? v : undefined;
 const bool = (v) => typeof v === 'boolean' ? v : undefined;
-const stages = new Set(['capture', 'storage', 'audio_validation', 'transcription', 'clinical_filter', 'measurements', 'commands', 'command-processing', 'insertion', 'eden-editor', 'eden_submission', 'context']);
+const stages = new Set(['capture', 'storage', 'audio_storage', 'audio_validation', 'transcription', 'clinical_filter', 'measurements', 'commands', 'command-processing', 'insertion', 'eden-editor', 'eden_submission', 'context']);
 export function sanitizeMonitoring(input = {}) {
   const audio = input.audio || {}, diagnostics = audio.diagnostics, processing = input.processing || {};
   const track = diagnostics?.track || {};
@@ -25,7 +25,7 @@ export function sanitizeMonitoring(input = {}) {
 export function sanitizePipeline(input) {
   if (!input || typeof input.finalText !== 'string') return null;
   const list = value => Array.isArray(value) ? value.slice(0, 1000) : [];
-  const command = c => ({ id: string(c?.id), label: string(c?.label, 1000), alias: string(c?.alias, 1000), detectedText: string(c?.detectedText, 5000), replacement: string(c?.replacement, 30000), negated: bool(c?.negated), execute: bool(c?.execute) });
+  const command = c => ({ id: string(c?.id), medicalCommandId: string(c?.medicalCommandId), doctorUserId: string(c?.doctorUserId), executed: bool(c?.executed), label: string(c?.label, 1000), alias: string(c?.alias, 1000), detectedText: string(c?.detectedText, 5000), replacement: string(c?.replacement, 30000), negated: bool(c?.negated), execute: bool(c?.execute) });
   const reason = value => typeof value === 'string' && /^[a-zA-Z_0-9.-]{1,100}$/.test(value) ? value : undefined;
   const segment = s => ({ id: number(s?.id), text: string(s?.text, 10000), includeInReport: bool(s?.includeInReport), include: bool(s?.include), reason: reason(s?.reason), intent: reason(s?.intent) });
   return {

@@ -15,6 +15,8 @@
     }
 
     const isAllowedRoute = (method, path) => (method === 'GET' && path === '/medical-commands')
+      || (['GET', 'POST'].includes(method) && path === '/me/medical-commands')
+      || (['GET', 'PATCH'].includes(method) && /^\/me\/medical-commands\/[0-9a-f-]{36}$/u.test(path))
       || (method === 'POST' && ['/transcribe', '/classify-clinical-segments', '/monitoring'].includes(path))
       || (method === 'POST' && /^\/transcribe\/[0-9a-f-]{36}\/status$/u.test(path));
 
@@ -33,12 +35,13 @@
       const path = message.path.split('?')[0];
       if (!isAllowedRoute(method, path)) return { ok: false, status: 403, error: 'Rota da API não autorizada.' };
       const target = new URL(path, base.origin);
+      if (path === '/me/medical-commands' && method === 'GET' && message.path.endsWith('?includeInactive=true')) target.search = '?includeInactive=true';
       if (target.origin !== base.origin) return { ok: false, status: 403, error: 'Host da API não autorizado.' };
 
       const controller = new AbortController();
       activeRequests.set(message.requestId, controller);
       try {
-        const options = { method, signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error' };
+        const options = { expectedUserId: message.expectedUserId, method, signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error' };
         if (path === '/transcribe') {
           const { fields } = message;
           const recording = await getRecording?.(message.recordingId);
@@ -50,6 +53,7 @@
           if (audio.size > AUDIO_LIMIT) return { ok: false, status: 413, error: 'O áudio excedeu o limite de 20 MB.' };
           if (!fields || !['patientContext', 'audioDurationSeconds', 'recordingStartedAt', 'recordingFinishedAt'].every((key) => typeof fields[key] === 'string')) return { ok: false, status: 400, error: 'Metadados do ditado inválidos.' };
           const form = new FormData();
+          form.append('recordingId', recording.id || message.recordingId);
           form.append('audio', audio, `laudo.${extension}`);
           for (const key of ['patientContext', 'audioDurationSeconds', 'recordingStartedAt', 'recordingFinishedAt']) form.append(key, fields[key]);
           if (typeof fields.monitoring === 'string') form.append('monitoring', fields.monitoring);
@@ -69,7 +73,7 @@
           return { ok: false, status: response.status, code: [502, 503, 504].includes(response.status) ? `BACKEND_${response.status}` : 'PROXY_ERROR', error };
         }
         return { ok: response.ok, status: response.status, data,
-          ...(!response.ok ? { error: typeof data?.error === 'string' ? data.error : `Falha HTTP ${response.status}.` } : {}) };
+          ...(!response.ok ? { error: typeof data?.error === 'string' ? data.error : data?.error?.message || `Falha HTTP ${response.status}.` } : {}) };
       } catch (error) {
         return { ok: false, status: 0, code: error.name === 'AbortError' ? 'TRANSCRIPTION_TIMEOUT' : 'NETWORK_ERROR', error: error.name === 'AbortError' ? 'Requisição cancelada.' : 'Falha de rede ao acessar o backend pela extensão.' };
       } finally {

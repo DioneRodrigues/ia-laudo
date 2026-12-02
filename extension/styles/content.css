@@ -210,3 +210,10 @@
 #eden-voice-transcriber-root .ev-account { display: flex; align-items: center; gap: 12px; padding: 8px 20px; font-size: 12px; }
 #eden-voice-transcriber-root .ev-account .ev-logout { margin-left: auto; }
 #eden-voice-transcriber-root .ev-offline { color: #885000; }
+
+.ev-command-form { display: grid; gap: 12px; padding: 16px; border: 1px solid #dbe4e8; border-radius: 12px; margin: 16px 0; }
+.ev-command-field { display: grid; gap: 6px; font-size: 14px; }
+.ev-command-form input:not([type=checkbox]), .ev-command-form textarea, .ev-command-form select { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; border: 1px solid #b9c8ce; border-radius: 6px; }
+.ev-command-alias-row { display: flex; gap: 8px; margin-bottom: 8px; }
+.ev-mask-replacement { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.ev-mask-card-body button { margin: 6px; }

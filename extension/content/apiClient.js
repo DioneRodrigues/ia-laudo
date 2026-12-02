@@ -18,6 +18,7 @@
     try {
       const payload = { type: REQUEST_TYPE, requestId, path, method, ...(fields ? { fields } : {}), ...(json !== undefined ? { json } : {}) };
       if (recordingId) payload.recordingId = recordingId;
+      if (EV.Auth?.getCurrentUser()?.id) payload.expectedUserId = EV.Auth.getCurrentUser().id;
       if (signal?.aborted) throw new DOMException('Requisição cancelada.', 'AbortError');
       sent = true;
       const responsePromise = EV.AudioBroker.call('api', payload);
