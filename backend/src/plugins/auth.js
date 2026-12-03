@@ -1,3 +1,4 @@
+import platformData from '../routes/platformData.js';
 import adminRecordingRoutes from '../routes/adminRecordings.js';
 import adminAiRoutes from '../routes/adminAi.js';
 import personalMedicalCommandRoutes from '../routes/personalMedicalCommands.js';
@@ -31,5 +32,6 @@ export default async function authPlugin(app, { database, sessionOptions, record
   await app.register(adminUserRoutes, { database });
   await app.register(personalMedicalCommandRoutes, { database });
   await app.register(adminAiRoutes, { database });
+  if (store) await app.register(platformData, { database, store });
   if (recordings) await app.register(adminRecordingRoutes, { database, recordings, store });
 }

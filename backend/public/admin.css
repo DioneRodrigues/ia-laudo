@@ -119,3 +119,43 @@ mark.command-highlight { padding: 1px 3px; border-radius: 3px; color: #392e1c; b
 
 #ai-settings pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 #ai-settings textarea { width: 100%; }
+
+/* Eden Voice application */
+.app-shell { display:grid; grid-template-columns:230px minmax(0,1fr); min-height:100vh; }
+.sidebar { position:sticky; top:0; height:100vh; overflow:auto; display:flex; flex-direction:column; gap:24px; padding:22px 16px; background:#fff; border-right:1px solid var(--line); }
+.sidebar nav { display:grid; gap:4px; }
+.sidebar a,.action-row a { color:var(--ink); text-decoration:none; padding:10px 12px; border-radius:7px; }
+.sidebar a:hover,.sidebar a[aria-current],.action-row a[aria-current] { background:#f2edf8; color:#633e88; }
+.sidebar footer { display:grid; gap:8px; margin-top:auto; }
+.sidebar footer button { justify-self:start; }
+.app-content { min-width:0; }
+.app-header { padding:20px clamp(16px,4vw,44px); background:#fff; border-bottom:1px solid var(--line); }
+.app-header h1 { margin:0; font-size:24px; }
+.app-page { padding:24px clamp(16px,4vw,44px); display:grid; gap:16px; justify-items:start; min-width:0; }
+.app-page > section,.app-page > div { width:100%; min-width:0; }
+.app-page button,dialog button { min-height:40px; padding:0 13px; }
+.app-page label,dialog label,.login-card label { display:grid; gap:5px; }
+.app-page input:not([type=checkbox]),.app-page select,.app-page textarea,dialog input:not([type=checkbox]),dialog select { min-height:40px; width:100%; max-width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:7px; background:white; font:inherit; }
+.app-page textarea { resize:vertical; }
+:focus-visible { outline:2px solid #8159a6; outline-offset:2px; }
+button:disabled { opacity:.6; cursor:wait; }
+.platform-form,.ev-command-form form { display:grid; gap:12px; }
+dialog { width:min(540px,calc(100% - 32px)); max-height:calc(100dvh - 48px); overflow:auto; border:1px solid var(--line); border-radius:12px; padding:22px; }
+dialog::backdrop { background:#22173266; }
+.table-scroll { width:100%; overflow:auto; border:1px solid var(--line); border-radius:9px; margin:10px 0; }
+table { width:100%; border-collapse:collapse; background:white; }
+th,td { padding:10px 12px; text-align:left; border-bottom:1px solid var(--line); vertical-align:middle; }
+th { background:#f4f0f8; white-space:nowrap; }
+tbody tr:hover { background:#faf8fc; }
+.action-row,.filters { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+.filters label { flex:1 1 125px; }
+.metric-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; }
+.metric-grid article,.empty-state { padding:16px; background:white; border:1px solid var(--line); border-radius:9px; }
+.metric-grid strong { display:block; font-size:24px; margin-top:7px; }
+.ev-mask-card,.ev-command-form { border:1px solid var(--line); border-radius:9px; padding:14px; margin:10px 0; background:white; }
+.ev-mask-summary,.ev-command-alias-row { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; }
+.ev-mask-card-body button,.ev-command-form button { margin:4px 6px 4px 0; }
+.app-page pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.detail-panel { padding:16px; }
+#toast:not(:empty) { position:fixed; bottom:22px; right:22px; z-index:2; background:#352446; color:white; padding:12px 16px; border-radius:8px; }
+@media(max-width:780px) { .app-shell { grid-template-columns:165px minmax(0,1fr); } .sidebar { padding:14px 8px; } .sidebar .brand img { display:none; } }

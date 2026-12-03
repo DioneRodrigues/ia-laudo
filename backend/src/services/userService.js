@@ -30,7 +30,7 @@ export function createUserService(database) {
       const page = Number(query.page ?? 1);
       const limit = Number(query.limit ?? 50);
       if (!Number.isSafeInteger(page) || page < 1 || page > 1000000 || !Number.isInteger(limit) || limit < 1 || limit > 100) invalid();
-      const users = await database.user.findMany({ select: userSelect, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit });
+      const users = await database.user.findMany({ select: { ...userSelect, _count: { select: { medicalCommands: true, vocabularyTerms: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit });
       return { users, page, limit };
     },
     async get(id) { return { user: await findUser(database, id) }; },

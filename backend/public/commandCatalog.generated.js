@@ -6,7 +6,7 @@
   };
   const contexts = [['mama', 'Mama'], ['tireoide', 'Tireoide'], ['transvaginal', 'Transvaginal'], ['abdome', 'Abdome'], ['global', 'Global (todos os exames)']];
   const button = (text, action) => { const n = el('button', 'ev-mask-retry', text); n.type = 'button'; n.onclick = action; return n; };
-  function render(container, { commands = [], loading = false, error = '', onRetry = () => {}, onSave, onAudit, source } = {}) {
+  function render(container, { commands = [], loading = false, error = '', onRetry = () => {}, onSave, onAudit, source, expanded = false } = {}) {
     container.replaceChildren();
     container.append(el('h2', '', 'Meus comandos'));
     if (loading) { container.append(el('p', '', 'Carregando comandos…')); return; }
@@ -38,8 +38,9 @@
       form.onsubmit = async event => {
         event.preventDefault(); submit.disabled = true; localError.textContent = '';
         try {
+          if (command.active && !active.checked && !confirm('Inativar esta frase?')) return;
           await onSave(command, { label: label.value, examContextId: exam.value, aliases: [...aliases.querySelectorAll('input')].map(n => n.value), replacement: replacement.value, active: active.checked });
-        } catch (e) { localError.textContent = e.message; submit.disabled = false; }
+        } catch (e) { localError.textContent = e.message; } finally { submit.disabled = false; }
       };
       editor.append(form); label.focus();
     };
@@ -50,13 +51,14 @@
     const draw = () => {
       results.replaceChildren();
       for (const command of commands.filter(c => [c.label, ...c.aliases].join(' ').toLocaleLowerCase('pt-BR').includes(search.value.toLocaleLowerCase('pt-BR')))) {
-        const card = el('details', 'ev-mask-card'), summary = el('summary', 'ev-mask-summary');
+        const card = el(expanded ? 'article' : 'details', 'ev-mask-card'), summary = el(expanded ? 'header' : 'summary', 'ev-mask-summary');
         summary.append(el('strong', '', command.label), el('span', '', `${command.category || command.examContextId} · ${command.active === false ? 'Inativo' : 'Ativo'}`)); card.append(summary);
         const body = el('div', 'ev-mask-card-body');
         body.append(el('p', '', `Expressões: ${command.aliases.join(' · ')}`), el('pre', 'ev-mask-replacement', command.replacement));
         if (command.updatedAt) body.append(el('p', '', `Última alteração: ${new Date(command.updatedAt).toLocaleString('pt-BR')}`));
         if (onSave) {
           body.append(button('Editar', () => edit(command)), button(command.active ? 'Inativar' : 'Ativar', async event => {
+            if (command.active && !confirm('Inativar esta frase?')) return;
             event.currentTarget.disabled = true;
             try { await onSave(command, { active: !command.active }); } catch (e) { message.textContent = e.message; event.target.disabled = false; }
           }));

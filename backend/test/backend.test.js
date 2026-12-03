@@ -45,7 +45,7 @@ test('contrato, CORS, limites e exclusão de temporários', async (t) => {
     assert.equal(typeof result.completionToken, 'string');
     assert.equal(response.headers['access-control-allow-origin'], 'https://pacs.evacenter.com');
     assert.deepEqual(await readdir(uploadsDir), []);
-    const incomplete = await app.inject({ method: 'GET', url: '/admin/api/logs' });
+    const incomplete = await app.inject({ method: 'GET', url: '/admin/transcription-logs' });
     assert.equal(incomplete.statusCode, 401);
   });
   await t.test('expande comandos no backend e retorna a contagem', async () => {

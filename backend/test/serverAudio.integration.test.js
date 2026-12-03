@@ -106,7 +106,7 @@ test('Fase 6: persistência, retry, RBAC, retenção e admin integrado',async t=
   });
   await t.test('integrado: admin abre monitoramento e reproduz o áudio original com Bearer',async()=>{
     const origin=await app.listen({port:0,host:'127.0.0.1'}),browser=await chromium.launch({channel:'chrome',headless:true});
-    let browserRecordingId;
+
     try{
       const dictation=await browser.newPage();await dictation.goto(`${origin}/health`);
       await dictation.evaluate(()=>{document.body.replaceChildren();const editor=document.createElement('div');editor.id='editor';document.body.append(editor);});
@@ -127,18 +127,23 @@ test('Fase 6: persistência, retry, RBAC, retenção e admin integrado',async t=
         const processed=await EV.RecordingProcessor.processRecording(id);
         return {id,status:processed.status,error:processed.processing.lastError,text:document.querySelector('.tiptap').textContent,blobSize:(await EV.AudioStore.getRecording(id)).audio.blob.size};
       },{origin,token:ta,user:{id:a.id,role:'DOCTOR',name:a.name}});
-      assert.equal(result.status,'success',JSON.stringify(result));assert.ok(result.text.includes('FRASE PESSOAL A'));assert.equal(result.blobSize,bytes.length);browserRecordingId=result.id;
+      assert.equal(result.status,'success',JSON.stringify(result));assert.ok(result.text.includes('FRASE PESSOAL A'));assert.equal(result.blobSize,bytes.length);
       const linked=logs.list().find(log=>log.recordingId===result.id);assert.ok(linked);assert.equal(linked.aiConfiguration.transcription.promptVersion,1);assert.equal(linked.aiConfiguration.clinicalFilter.promptVersion,1);
       assert.equal(linked.commands[0].doctorUserId,a.id);assert.ok(linked.measurements.some(m=>m.volume>0));assert.equal(linked.serverAudio.persisted,true);
       await dictation.close();
-      const page=await browser.newPage();page.setDefaultTimeout(8000);await page.goto(`${origin}/admin`);await page.locator('#command-management > summary').click();
-      await page.locator('#command-login input[name=login]').fill('admin');await page.locator('#command-login input[name=password]').fill(password);await page.locator('#command-login button').click();
-      await page.locator('#dashboard').waitFor({state:'visible'});
-      await page.getByText('Áudios recebidos no servidor',{exact:true}).click();await page.locator('#audio-library-refresh').click();
-      const card=page.locator('#audio-library details').filter({hasText:browserRecordingId});await card.locator('summary').click();await card.getByRole('button',{name:'Reproduzir',exact:true}).click();
-      await card.locator('audio').waitFor();await page.waitForFunction(()=>document.querySelector('#audio-library audio')?.readyState>=2);
-      assert.equal(await card.locator('audio').evaluate(n=>n.duration),1);
-      await page.locator('#command-logout').click();await page.locator('#command-login').waitFor({state:'visible'});assert.equal(await page.locator('#audio-library audio').count(),0);
+      const page = await browser.newPage();
+      page.setDefaultTimeout(8000);
+      await page.goto(origin + '/app/recordings');
+      await page.getByLabel('Login', { exact: true }).fill('admin');
+      await page.getByLabel('Senha', { exact: true }).fill(password);
+      await page.getByRole('button', { name: 'Entrar' }).click();
+      await page.getByRole('button', { name: 'Abrir gravação' }).first().click();
+      await page.getByRole('button', { name: 'Reproduzir', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('audio')?.readyState >= 2);
+      assert.equal(await page.locator('audio').evaluate(node => node.duration), 1);
+      await page.getByRole('button', { name: 'Sair' }).click();
+      await page.locator('.login-card').waitFor();
+      assert.equal(await page.locator('audio').count(), 0);
     }finally{await browser.close();}
   });
   await t.test('20–24 retenção: dry-run, execute, tombstone, audit e áudio deletado',async()=>{

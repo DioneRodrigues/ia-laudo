@@ -14,7 +14,7 @@
     const button = el('button','Reproduzir'); button.type = 'button'; button.className = 'quiet-button'; button.disabled = !!recording.deletedAt;
     container.append(button);
     button.onclick = async () => {
-      if (!session) { message.textContent = 'Entre com sua conta ADMIN na seção Usuários / Médicos para reproduzir.'; return; }
+      if (!session) { message.textContent = 'Entre com uma conta ADMIN para reproduzir.'; return; }
       const revision = generation, id = recording.audioRecordingId || recording.id; button.disabled = true;
       try {
         const { recording: fresh } = await session.json(`/admin/recordings/${id}`);

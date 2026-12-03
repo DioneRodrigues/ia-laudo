@@ -276,7 +276,22 @@
     if (!target || !EV.MedicalCommandCatalog) return;
     const owner = EV.Auth.getCurrentUser()?.id;
     const valid = () => owner === EV.Auth.getCurrentUser()?.id && EV.Auth.canAccess();
-    const render = options => { if (valid()) EV.MedicalCommandCatalog.render(target, options); };
+    const render = options => {
+      if (!valid()) return;
+      EV.MedicalCommandCatalog.render(target, options);
+      if (EV.Auth.getCurrentUser()?.role === 'DOCTOR') {
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'ev-mask-retry';
+        edit.textContent = 'Editar frases';
+        edit.onclick = () => {
+          const url = new URL('/app/my/commands', EV.CONFIG.API_BASE_URL);
+          if (url.hostname === '0.0.0.0') url.hostname = '127.0.0.1';
+          window.open(url.href, '_blank', 'noopener,noreferrer');
+        };
+        target.prepend(edit);
+      }
+    };
     render({ loading: true });
     try {
       if (EV.Auth.getCurrentUser()?.role !== 'DOCTOR') { render({ error: 'Use Usuários / Médicos no painel administrativo para gerenciar comandos.' }); return; }

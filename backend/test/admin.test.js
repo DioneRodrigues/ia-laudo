@@ -35,8 +35,9 @@ test('log store limita registros e requer token one-time para finalizar status',
 
 test('transcrição e callback de inserção alimentam o painel administrativo', async (t) => {
   const uploadsDir = await mkdtemp(join(tmpdir(), 'eden-admin-flow-'));
+  const store = createTranscriptionLogStore();
   const app = await buildApp({
-    logger: false, uploadsDir,
+    logger: false, uploadsDir, transcriptionLogStore: store,
     adminPassword: 'senha-administrativa-bem-forte',
     adminSessionSecret: 'segredo-de-sessao-com-mais-de-32-bytes',
     adminCookieSecure: false,
@@ -46,9 +47,7 @@ test('transcrição e callback de inserção alimentam o painel administrativo',
   const result = await app.inject(transcriptionRequest());
   assert.equal(result.statusCode, 200);
   const { logId, completionToken } = result.json();
-  const login = await app.inject({ method: 'POST', url: '/admin/api/login', payload: { password: 'senha-administrativa-bem-forte' } });
-  const cookie = login.headers['set-cookie'].split(';')[0];
-  const pending = (await app.inject({ method: 'GET', url: '/admin/api/logs', headers: { cookie } })).json().logs[0];
+  const pending = store.list()[0];
   assert.equal(pending.status, 'processing');
   assert.equal(pending.patient.name, 'Paciente Teste');
   assert.equal(pending.exam.name, 'Ultrassonografia da Tireoide');
@@ -59,54 +58,28 @@ test('transcrição e callback de inserção alimentam o painel administrativo',
   assert.equal(pending.commands.length, 1);
   const update = await app.inject({ method: 'POST', url: `/transcribe/${logId}/status`, payload: { status: 'success', completionToken } });
   assert.equal(update.statusCode, 200);
-  assert.equal((await app.inject({ method: 'GET', url: '/admin/api/logs', headers: { cookie } })).json().logs[0].status, 'success');
+  assert.equal(store.list()[0].status, 'success');
   assert.equal((await app.inject({ method: 'POST', url: `/transcribe/${logId}/status`, payload: { status: 'error', completionToken } })).statusCode, 404);
 });
 
-test('painel admin exige autenticação, autentica cookie seguro e serve logs privados', async (t) => {
-  const uploadsDir = await mkdtemp(join(tmpdir(), 'eden-admin-'));
-  const app = await buildApp({
-    logger: false, uploadsDir,
-    adminPassword: 'senha-administrativa-bem-forte',
-    adminSessionSecret: 'segredo-de-sessao-com-mais-de-32-bytes',
-    adminCookieSecure: false,
-    transcribeAudio: async () => 'Chammas três.',
-  });
-  t.after(async () => { await app.close(); await rm(uploadsDir, { recursive: true, force: true }); });
-  const html = await app.inject({ method: 'GET', url: '/admin' });
-  assert.equal(html.statusCode, 200);
-  assert.match(html.body, /Monitoramento/);
-  assert.match(html.headers['content-security-policy'], /default-src 'self'/);
-  assert.equal((await app.inject({ method: 'GET', url: '/admin/styles.css' })).statusCode, 200);
-  assert.equal((await app.inject({ method: 'GET', url: '/admin/app.js' })).statusCode, 200);
-  const logo = await app.inject({ method: 'GET', url: '/admin/clinic-logo.png' });
-  assert.equal(logo.statusCode, 200);
-  assert.equal(logo.headers['content-type'], 'image/png');
-  assert.ok(logo.rawPayload.length > 0);
-  assert.equal((await app.inject({ method: 'GET', url: '/admin/api/logs' })).statusCode, 401);
-  assert.equal((await app.inject({ method: 'POST', url: '/admin/api/login', payload: { password: 'incorreta' } })).statusCode, 401);
-  const login = await app.inject({ method: 'POST', url: '/admin/api/login', payload: { password: 'senha-administrativa-bem-forte' } });
-  assert.equal(login.statusCode, 200);
-  const cookie = login.headers['set-cookie'].split(';')[0];
-  assert.match(login.headers['set-cookie'], /HttpOnly/u);
-  assert.match(login.headers['set-cookie'], /SameSite=Strict/u);
-  const session = await app.inject({ method: 'GET', url: '/admin/api/session', headers: { cookie } });
-  assert.equal(session.json().authenticated, true);
-  assert.equal(session.json().secureCookie, false);
-  const list = await app.inject({ method: 'GET', url: '/admin/api/logs', headers: { cookie } });
-  assert.deepEqual(list.json(), { success: true, logs: [] });
-  assert.equal((await app.inject({ method: 'POST', url: '/admin/api/logout', headers: { cookie } })).statusCode, 200);
-  assert.equal((await app.inject({ method: 'GET', url: '/admin/api/logs', headers: { cookie } })).statusCode, 401);
-});
-
-test('painel indica configuração ausente sem derrubar a API de transcrição', async (t) => {
-  const uploadsDir = await mkdtemp(join(tmpdir(), 'eden-admin-config-'));
-  const app = await buildApp({ logger: false, uploadsDir, adminPassword: '', adminSessionSecret: '' });
-  t.after(async () => { await app.close(); await rm(uploadsDir, { recursive: true, force: true }); });
-  assert.equal((await app.inject({ method: 'GET', url: '/admin/api/session' })).json().configured, false);
-  const login = await app.inject({ method: 'POST', url: '/admin/api/login', payload: { password: 'anything' } });
-  assert.equal(login.statusCode, 503);
-  assert.equal((await app.inject({ method: 'GET', url: '/health' })).statusCode, 200);
+test('aplicação única, sem rotas de login antigas e com APIs protegidas', async t => {
+  const app = await buildApp({ logger: false, database: null });
+  t.after(() => app.close());
+  const redirect = await app.inject('/admin');
+  assert.equal(redirect.headers.location, '/app');
+  for (const path of ['/app', '/app/users', '/app/my/commands']) {
+    const page = await app.inject(path);
+    assert.equal(page.statusCode, 200);
+    assert.match(page.body, /Carregando sua sessão/);
+    assert.match(page.headers['content-security-policy'], /default-src 'self'/);
+  }
+  const script = await app.inject('/admin/app.js');
+  assert.match(script.body, /\/auth\/login/);
+  assert.doesNotMatch(script.body, /ADMIN_PASSWORD|ADMIN_SESSION_SECRET|\/admin\/api/);
+  assert.equal((await app.inject({ method: 'POST', url: '/admin/api/login' })).statusCode, 404);
+  for (const path of ['/admin/transcription-logs', '/admin/audit', '/admin/dashboard', '/me/transcription-logs']) {
+    assert.equal((await app.inject(path)).statusCode, 401);
+  }
 });
 
 function buildApp(options = {}) { return realBuildApp({ classifyClinicalSegments: async () => { throw new Error('Offline test'); }, ...options }); }

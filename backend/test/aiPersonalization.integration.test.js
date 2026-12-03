@@ -133,16 +133,16 @@ test('Fase 5: PostgreSQL, providers simulados, snapshots e admin Chrome', async 
     const browser = await chromium.launch({ channel: 'chrome', headless: true });
     try {
       const page = await browser.newPage(); page.setDefaultTimeout(7000); await page.goto(`${origin}/admin`);
-      await page.locator('#command-management > summary').click();
-      await page.locator('#command-login input[name=login]').fill('admin'); await page.locator('#command-login input[name=password]').fill(password); await page.locator('#command-login button').click();
-      await page.locator('#command-workspace').waitFor({ state: 'visible' }); await page.locator('#command-doctor').selectOption(a.id);
-      const ai = page.locator('#ai-settings'); await ai.getByText('Perfil de IA', { exact: true }).click();
+      await page.locator('input[name=login]').fill('admin'); await page.locator('input[name=password]').fill(password); await page.locator('.login-card button').click();
+      await page.locator('.sidebar').waitFor();
+      await page.goto(origin + '/app/doctors/' + a.id + '/ai-profile');
+      const ai = page.locator('.app-page');
       await ai.getByLabel('Padrões de fala / observações').fill('Perfil via navegador.'); await ai.getByRole('button', { name: 'Salvar perfil de IA', exact: true }).click(); await ai.getByText('Perfil salvo.', { exact: true }).waitFor();
-      await ai.getByText('Vocabulário personalizado', { exact: true }).click(); await ai.getByLabel('Termo', { exact: true }).fill('termo navegador'); await ai.getByRole('button', { name: 'Adicionar termo', exact: true }).click(); await ai.getByText('termo navegador · Ativo', { exact: true }).waitFor();
-      await ai.getByText('Configurações · Prompts de IA', { exact: true }).click(); await ai.getByRole('button', { name: 'Nova versão', exact: true }).click();
+      await page.getByRole('link', { name: 'Vocabulário', exact: true }).click(); await ai.getByLabel('Termo', { exact: true }).fill('termo navegador'); await ai.getByRole('button', { name: 'Adicionar termo', exact: true }).click(); await ai.getByText('termo navegador · Ativo', { exact: true }).waitFor();
+      await page.getByRole('link', { name: 'Prompts de IA', exact: true }).click(); await ai.getByRole('button', { name: 'Nova versão', exact: true }).click();
       await ai.getByLabel('Nome da nova versão').fill('Template navegador'); await ai.getByLabel('Conteúdo da nova versão').fill('Template de teste <script>não executar</script>');
       await ai.getByRole('button', { name: 'Salvar nova versão (inativa)', exact: true }).click();
-      const version = ai.locator('details').filter({ has: page.locator('summary', { hasText: /^v3 · Inativa$/ }) }).last(); await version.locator(':scope > summary').click();
+      const version = ai.locator('details').filter({ has: page.locator('summary', { hasText: /^v3 · Inativa$/ }) }).last();
       await version.getByRole('button', { name: 'Ativar versão', exact: true }).click(); await version.getByText('Esta alteração afetará as novas transcrições.', { exact: true }).waitFor();
       await version.getByRole('button', { name: 'Cancelar', exact: true }).click(); assert.equal((await prompts.get('transcription.base')).version, 1);
       await version.getByRole('button', { name: 'Ativar versão', exact: true }).click(); await version.getByRole('button', { name: 'Ativar', exact: true }).click();

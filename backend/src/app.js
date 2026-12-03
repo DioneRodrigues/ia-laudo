@@ -83,12 +83,7 @@ export async function buildApp(options = {}) {
     ...classifierOptions,
     processMedicalCommands: options.processMedicalCommands || processMedicalCommands, logStore: transcriptionLogStore });
   });
-  await app.register(adminRoutes, {
-    store: transcriptionLogStore,
-    password: options.adminPassword ?? process.env.ADMIN_PASSWORD,
-    sessionSecret: options.adminSessionSecret ?? process.env.ADMIN_SESSION_SECRET,
-    cookieSecure: options.adminCookieSecure ?? process.env.ADMIN_COOKIE_SECURE ?? true,
-  });
+  await app.register(adminRoutes);
   app.setErrorHandler((error, request, reply) => {
     const statusCode = error.statusCode >= 400 && error.statusCode < 500 ? error.statusCode : 500;
     app.log.warn({ event: 'request_failed', statusCode });

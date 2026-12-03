@@ -1,3 +1,4 @@
+import { createTranscriptionLogStore } from '../src/services/transcriptionLogStore.js';
 import { getMedicalCommandCatalog } from '../src/services/commandProcessor.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,7 +26,8 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
   const uploadsDir = await mkdtemp(join(tmpdir(), 'eden-browser-'));
   let transcript = 'Observa-se fígado de dimensões normais.';
   let commandFailure = false;
-  const app = await buildApp({ logger: false, uploadsDir, corsOrigin: origin,
+  const store = createTranscriptionLogStore();
+  const app = await buildApp({ logger: false, uploadsDir, corsOrigin: origin, transcriptionLogStore: store,
     adminPassword: 'senha-administrativa-bem-forte',
     adminSessionSecret: 'segredo-de-sessao-com-mais-de-32-bytes',
     adminCookieSecure: false,
@@ -122,27 +124,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.getByText('Comando enviado ao Eden', { exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => [nativeClicks, submitClicks, submittedText]), [0, 1, 'Observa-se fígado de dimensões normais.']);
     assert.equal(await page.evaluate(() => testEditor.getText()), '');
-    const adminLogin = await app.inject({ method: 'POST', url: '/admin/api/login', payload: { password: 'senha-administrativa-bem-forte' } });
-    const adminCookie = adminLogin.headers['set-cookie'].split(';')[0];
-    const adminLogs = (await app.inject({ method: 'GET', url: '/admin/api/logs', headers: { cookie: adminCookie } })).json().logs;
-    assert.equal(adminLogs.length, 1, 'transcrição precisa estar disponível no storage em memória do servidor');
-  });
-  await t.test('painel administrativo protegido mostra a transcrição centralizada', async () => {
-    const adminPage = await browser.newPage();
-    t.after(() => adminPage.close());
-    await adminPage.goto(`${api}/admin`);
-    await adminPage.locator('#password').fill('senha-administrativa-bem-forte');
-    await adminPage.getByRole('button', { name: 'Acessar painel' }).click();
-    await adminPage.locator('.log-item').first().waitFor();
-    await adminPage.waitForFunction(async () => {
-      const response = await fetch('/admin/api/logs', { cache: 'no-store' });
-      const { logs } = await response.json();
-      return logs.length > 0 && logs[0].status === 'success';
-    });
-    await adminPage.getByRole('button', { name: /Paciente não identificado/ }).first().click();
-    assert.equal(await adminPage.locator('.detail-panel').isVisible(), true);
-    assert.equal((await adminPage.locator('.detail-panel').innerText()).includes('Observa-se fígado de dimensões normais.'), true);
-    assert.equal((await adminPage.locator('.memory-note').innerText()).includes('memória do servidor'), true);
+    assert.equal(store.list().length, 1);
   });
   await t.test('aba Meus comandos pesquisa e oferece edição do catálogo pessoal', async () => {
     await prepare(true);
@@ -154,6 +136,11 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     const catalog = page.locator('#ev-view-masks');
     await catalog.getByRole('heading', { name: 'Meus comandos' }).waitFor();
     await catalog.locator('.ev-mask-card').first().waitFor();
+    await page.evaluate(() => { window.open = url => { window.editedPhrasesUrl = url; }; });
+    await catalog.getByRole('button', { name: 'Editar frases', exact: true }).click();
+    assert.equal(await page.evaluate(() => new URL(window.editedPhrasesUrl).pathname), '/app/my/commands');
+    assert.equal(await page.evaluate(() => new URL(window.editedPhrasesUrl).search), '');
+
     assert.equal(await catalog.locator('.ev-mask-card').count(), 1);
     await catalog.locator('summary').click();
     assert.equal((await catalog.innerText()).includes('Texto pessoal @'), true);

@@ -33,6 +33,19 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
   const request = (method, path, token, payload) => app.inject({ method, url: path, ...(payload ? { payload } : {}), headers: token ? { authorization: `Bearer ${token}` } : {} });
   async function login(name) { const r = await request('POST', '/auth/login', null, { login: name, password }); assert.equal(r.statusCode, 200, r.body); return r.json().data.token; }
   let ta = await login('a'), tb = await login('b'), tm = await login('admin'), ca, cb;
+  await t.test('histórico web filtra pelo proprietário e auditoria exige ADMIN', async () => {
+    const own = logs.begin({ doctor: a });
+    const other = logs.begin({ doctor: b });
+    const unowned = logs.begin({});
+    const result = await request('GET', '/me/transcription-logs', ta);
+    assert.equal(result.statusCode, 200);
+    assert.deepEqual(result.json().data.logs.map(row => row.id), [own.id]);
+    assert.equal((await request('GET', '/admin/transcription-logs', tm)).json().data.logs.length, 3);
+    assert.equal((await request('GET', '/admin/audit', ta)).statusCode, 403);
+    assert.equal((await request('GET', '/admin/audit?action=LOGIN', tm)).statusCode, 200);
+    for (const row of [own, other, unowned]) logs.finish(row.id, row.token, { status: 'success' });
+    logs.clear();
+  });
   async function save(path, token, payload, method = 'POST', status = 201) { const r = await request(method, path, token, payload); assert.equal(r.statusCode, status, r.body); return r.json().data?.command; }
   await t.test('1–4 médico cria/lista/edita/inativa próprio comando e preserva replacement', async () => {
     ca = await save('/me/medical-commands', ta, body('FRASE A'));
@@ -122,18 +135,33 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
     assert.deepEqual((await service.get(ca.id, a.id)).aliases.sort(), ['novo alias', 'outro alias']);
   });
   await t.test('Chrome: ADMIN usa login existente, seleciona médico, cria/edita/inativa e consulta auditoria', async () => {
-    const origin = await app.listen({ port: 0, host: '127.0.0.1' });
+    const web = await buildApp({ logger: false, database: new PrismaClient({ datasourceUrl: url.href }) });
+    t.after(() => web.close());
+    const origin = await web.listen({ port: 0, host: '127.0.0.1' });
     const browser = await chromium.launch({ channel: 'chrome', headless: true });
     try {
       const page = await browser.newPage(); page.setDefaultTimeout(6000);
       await page.goto(`${origin}/admin`);
-      await page.locator('#command-management > summary').click();
-      await page.locator('#command-login input[name=login]').fill('admin');
-      await page.locator('#command-login input[name=password]').fill(password);
-      await page.locator('#command-login button').click();
-      await page.locator('#command-workspace').waitFor({ state: 'visible' });
-      await page.locator('#command-doctor').selectOption(a.id);
-      const catalog = page.locator('#command-catalog');
+      await page.locator('input[name=login]').fill('admin');
+      await page.locator('input[name=password]').fill(password);
+      await page.locator('.login-card button').click();
+      await page.locator('.sidebar').waitFor();
+      await page.getByRole('link', { name: 'Usuários' }).click();
+      await page.getByRole('button', { name: '+ Novo usuário' }).click();
+      const form = page.getByRole('dialog');
+      await form.getByLabel('Nome').fill('Médico consolidação');
+      await form.getByLabel('Login').fill('medico-consolidacao');
+      await form.getByLabel('Senha inicial').fill(password);
+      await form.getByRole('button', { name: 'Criar usuário' }).click();
+      const created = page.getByRole('row').filter({ hasText: 'medico-consolidacao' });
+      await created.getByRole('button', { name: 'Editar', exact: true }).click();
+      await form.getByLabel('Nome').fill('Médico atualizado');
+      await form.getByRole('button', { name: 'Salvar usuário' }).click();
+      await created.getByText('Médico atualizado').waitFor();
+
+      await page.goto(origin + '/app/doctors/' + a.id + '/commands');
+      page.on('dialog', dialog => dialog.accept());
+      const catalog = page.locator('.app-page');
       await catalog.getByRole('button', { name: 'Novo comando', exact: true }).click();
       await catalog.getByLabel('Nome', { exact: true }).fill('Teste do editor');
       await catalog.getByLabel('Expressão reconhecida', { exact: true }).fill('editor navegador');
@@ -141,25 +169,40 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
       await catalog.getByRole('button', { name: 'Adicionar expressão', exact: true }).click();
       await catalog.getByLabel('Expressão reconhecida', { exact: true }).nth(1).fill('segunda expressão');
       await catalog.getByRole('button', { name: 'Salvar', exact: true }).click();
-      const card = catalog.locator('details').filter({ hasText: 'Teste do editor' });
-      await card.locator('summary').click();
+      const card = catalog.locator('article.ev-mask-card').filter({ hasText: 'Teste do editor' });
       assert.equal(await card.locator('pre').innerText(), 'Árvore @\n@@@.');
       await card.getByRole('button', { name: 'Editar', exact: true }).click();
       await catalog.getByLabel('Texto inserido', { exact: true }).fill('Atualizado @\n@@@');
       await catalog.getByRole('button', { name: 'Remover expressão', exact: true }).nth(1).click();
       await catalog.getByRole('button', { name: 'Salvar', exact: true }).click();
-      await card.locator('summary').click();
+      await card.locator('pre').filter({ hasText: 'Atualizado @' }).waitFor();
       assert.equal(await card.locator('pre').innerText(), 'Atualizado @\n@@@');
       await card.getByRole('button', { name: 'Inativar', exact: true }).click();
-      await card.locator('summary').filter({ hasText: 'Inativo' }).waitFor();
-      await card.locator('summary').click();
-      await card.getByRole('button', { name: 'Ver auditoria', exact: true }).click();
-      await card.getByText(/MEDICAL_COMMAND_DISABLED/).waitFor();
+      await card.locator('header').filter({ hasText: 'Inativo' }).waitFor();
+      await page.getByRole('link', { name: 'Auditoria' }).click();
+      await page.getByText('MEDICAL_COMMAND_DISABLED', { exact: true }).first().waitFor();
       const record = await database.medicalCommand.findFirst({ where: { doctorUserId: a.id, label: 'Teste do editor' }, include: { aliases: true } });
       assert.equal(record.active, false); assert.equal(record.aliases.length, 1);
-      await page.locator('#command-logout').click();
-      await page.locator('#command-login').waitFor({ state: 'visible' });
-      assert.equal(await catalog.innerText(), '');
+      await page.locator('.sidebar footer button').click();
+      await page.locator('.login-card').waitFor({ state: 'visible' });
+      assert.equal(await catalog.count(), 0);
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await page.goto(origin + '/app/my/commands');
+      await page.getByLabel('Login', { exact: true }).fill('medico-consolidacao');
+      await page.getByLabel('Senha', { exact: true }).fill(password);
+      await page.getByRole('button', { name: 'Entrar' }).click();
+      await page.getByRole('link', { name: 'Minhas frases' }).waitFor();
+      assert.equal(await page.getByRole('link', { name: 'Usuários' }).count(), 0);
+      await page.getByRole('button', { name: 'Novo comando' }).click();
+      await page.getByLabel('Nome', { exact: true }).fill('Minha frase');
+      await page.getByLabel('Expressão reconhecida').fill('minha frase');
+      await page.getByLabel('Texto inserido').fill('Minha frase @');
+      await page.getByRole('button', { name: 'Salvar', exact: true }).click();
+      await page.getByText('Minha frase', { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
     } finally { await browser.close(); }
   });
 

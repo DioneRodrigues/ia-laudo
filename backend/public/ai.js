@@ -2,8 +2,15 @@
   const el = (tag, text) => { const n = document.createElement(tag); if (text != null) n.textContent = text; return n; };
   function button(title, action) { const n = el('button', title); n.type = 'button'; n.className = 'quiet-button'; n.onclick = action; return n; }
   function field(form, title, tag = 'input') { const label = el('label', title), input = el(tag); label.className = 'ev-command-field'; label.append(input); form.append(label); return input; }
-  function section(parent, title) { const details = el('details'), summary = el('summary', title); details.className = 'ev-command-form'; details.append(summary); parent.append(details); return details; }
-  async function render(container, { doctorId, request, isCurrent }) {
+  function section(parent, title) { const details = el('details'), summary = el('summary', title); details.className = 'ev-command-form'; details.open = true; details.append(summary); parent.append(details); return details; }
+  function panel(parent, title) {
+    const section = el('section');
+    section.className = 'ev-command-form';
+    section.append(el('h2', title));
+    parent.append(section);
+    return section;
+  }
+  async function render(container, { doctorId, request, isCurrent, view }) {
     const [profileData, vocabularyData] = doctorId ? await Promise.all([request(`/admin/users/${doctorId}/ai-profile`), request(`/admin/users/${doctorId}/vocabulary`)]) : [{ profile: { transcriptionContext: '', speechNotes: '', active: false } }, { terms: [] }];
     if (!isCurrent()) return;
     container.replaceChildren();
@@ -15,7 +22,7 @@
       try { await fn(event); } catch (e) { if (isCurrent()) message.textContent = e.message; }
       finally { if (target) target.disabled = false; }
     };
-    const profileSection = section(container, 'Perfil de IA'); profileSection.hidden = !doctorId;
+    const profileSection = panel(container, 'Perfil de IA'); profileSection.hidden = !doctorId;
     profileSection.append(el('p', 'Descreva somente hábitos do profissional. Não inclua pacientes, CPF ou prontuário. Estas informações não substituem as regras globais de segurança.'));
     const profileForm = el('form'); profileForm.className = 'ev-command-form';
     const context = field(profileForm, 'Contexto de transcrição', 'textarea'); context.rows = 6; context.maxLength = 5000;
@@ -27,7 +34,7 @@
       try { await request(`/admin/users/${doctorId}/ai-profile`, 'PATCH', { transcriptionContext: context.value, speechNotes: speech.value, active: active.checked }); if (isCurrent()) message.textContent = 'Perfil salvo.'; }
       finally { submit.disabled = false; }
     }); profileSection.append(profileForm);
-    const vocabulary = section(container, 'Vocabulário personalizado'); vocabulary.hidden = !doctorId;
+    const vocabulary = panel(container, 'Vocabulário personalizado'); vocabulary.hidden = !doctorId;
     const terms = el('div'), editor = el('form'); editor.className = 'ev-command-form';
     const termInput = field(editor, 'Termo'); termInput.required = true; termInput.maxLength = 200;
     const saveTerm = el('button', 'Adicionar termo'); saveTerm.type = 'submit'; editor.append(saveTerm); let editing = null;
@@ -50,7 +57,13 @@
         editing = null; termInput.value = ''; saveTerm.textContent = 'Adicionar termo'; await refreshTerms();
       } finally { saveTerm.disabled = false; }
     }); drawTerms();
-    const prompts = section(container, 'Configurações · Prompts de IA');
+    if (doctorId) {
+      for (const child of Array.from(container.children)) {
+        if (child.tagName === 'SECTION') child.hidden = child.querySelector('h2').textContent !== view;
+      }
+      return;
+    }
+    const prompts = panel(container, 'Versões dos prompts');
     const keySelect = field(prompts, 'Prompt', 'select');
     for (const [key, label] of [['transcription.base', 'Transcrição'], ['clinical_filter.base', 'Filtro clínico']]) { const o = el('option', label); o.value = key; keySelect.append(o); }
     const listVersions = el('div'), draft = el('form'); draft.className = 'ev-command-form'; draft.hidden = true;
