@@ -3,7 +3,7 @@ export function formatBootstrapError(error) {
   const validationMessages = {
     login: 'Informe um login com 1 a 200 caracteres em ADMIN_LOGIN (ou BOOTSTRAP_ADMIN_LOGIN).',
     name: 'Informe um nome com 1 a 200 caracteres em ADMIN_NAME (ou BOOTSTRAP_ADMIN_NAME).',
-    password: 'Informe uma senha com 12 a 1024 caracteres em ADMIN_PASSWORD (ou BOOTSTRAP_ADMIN_PASSWORD). A leitura no terminal não exibe os caracteres digitados.',
+    password: 'Informe uma senha com 6 a 1024 caracteres em ADMIN_PASSWORD (ou BOOTSTRAP_ADMIN_PASSWORD). A leitura no terminal não exibe os caracteres digitados.',
   };
   if (error.message === 'BOOTSTRAP_INVALID_INPUT') {
     return `BOOTSTRAP_INVALID_INPUT: ${Object.hasOwn(validationMessages, error.field) ? validationMessages[error.field] : 'Verifique login, nome e senha.'}`;

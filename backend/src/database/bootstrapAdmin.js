@@ -6,7 +6,7 @@ export async function bootstrapAdmin(database, { login, name, password }) {
   name = typeof name === 'string' ? name.trim() : '';
   const field = !login || login.length > 200 ? 'login'
     : !name || name.length > 200 ? 'name'
-      : typeof password !== 'string' || password.length < 12 || password.length > 1024 ? 'password' : null;
+      : typeof password !== 'string' || password.length < 6 || password.length > 1024 ? 'password' : null;
   if (field) {
     const error = new Error('BOOTSTRAP_INVALID_INPUT');
     error.field = field;

@@ -1,6 +1,7 @@
 (() => {
   const EV = globalThis.EdenVoice;
   const processingIds = new Set();
+  const running = new Map();
   let timer;
   const normalize = (value) => String(value || '').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('pt-BR');
   EV.isSameRecordingContext = (saved, current) => {
@@ -52,7 +53,26 @@
     for (const row of await EV.AudioStore.getRecentRecordings()) if (row.processing?.monitoringPending) await report(row, row.status === 'success' ? 'success' : 'error', row.processing.lastError);
   }
   async function processRecording(id, { automatic = false, isActive = () => true, onStage = () => {} } = {}) {
-    if (processingIds.has(id)) return;
+    const existing = running.get(id);
+    if (existing) {
+      if (automatic) return;
+      existing.listeners.add(onStage);
+      try {
+        onStage(existing.stage);
+        return await existing.result;
+      } finally { existing.listeners.delete(onStage); }
+    }
+    const job = { stage: 'preparing', listeners: new Set([onStage]) };
+    running.set(id, job);
+    try {
+      job.result = runRecording(id, { automatic, isActive, onStage(next) {
+        job.stage = next;
+        for (const listener of job.listeners) listener(next);
+      } });
+      return await job.result;
+    } finally { running.delete(id); }
+  }
+  async function runRecording(id, { automatic, isActive, onStage }) {
     processingIds.add(id);
     let locked = false, editorLocked = false, row, stage = 'storage', attempted = false;
     try {
@@ -143,9 +163,11 @@
       if (row.pipelineVersion !== 5 || typeof row.transcription.processedText !== 'string') {
         await checkpoint({ status: 'processing' });
         const details = {};
+        onStage('commands_lookup');
         const medicalCommands = EV.PersonalCommands ? await EV.PersonalCommands.load() : [];
         const commandContext = { examName: row.exam.name, medicalCommands };
         stage = 'clinical_filter';
+        onStage('clinical_processing');
         const clinical = row.pipelineVersion === 5 && row.clinicalFilter && typeof row.transcription.measurementText === 'string'
           ? { text: row.transcription.measurementText, filteredText: row.transcription.filteredText, clinicalFilter: row.clinicalFilter,
               filterDetails: row.filterDetails, systemCommands: row.systemCommands, measurements: row.measurements, pipelineVersion: row.pipelineVersion }
@@ -173,6 +195,7 @@
       editorLocked = await EV.AudioStore.claim('__eden_editor__');
       if (!editorLocked) throw failure('Outro ditado está sendo inserido. Aguarde e reprocesse esta gravação.', 'EDITOR_BUSY');
       if (!row.insertion?.success) {
+        onStage('inserting');
         await checkpoint({ status: 'inserting' });
         if (!valid()) throw failure('O paciente ou exame mudou antes da inserção.', 'CONTEXT_MISMATCH');
         await EV.insertTextIntoEden(row.transcription.processedText, editorContext, valid);

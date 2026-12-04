@@ -22,7 +22,7 @@ Metadata é livre no schema; produtores devem usar listas explícitas de campos 
 ## Variáveis
 
 - `DATABASE_URL`: conexão privada PostgreSQL, opcional no runtime legado; obrigatória para migrations/validação/bootstrap. Codificar caracteres especiais das credenciais na URL. Em conexões remotas, configurar TLS conforme o provedor.
-- `BOOTSTRAP_ADMIN_LOGIN`, `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_PASSWORD`: somente no bootstrap manual. Sem senha padrão. Senha de 12 a 1024 caracteres. Remover as variáveis depois.
+- `BOOTSTRAP_ADMIN_LOGIN`, `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_PASSWORD`: somente no bootstrap manual. Sem senha padrão. Senha de 6 a 1024 caracteres. Remover as variáveis depois.
 - `TEST_DATABASE_URL`: somente testes, banco descartável. Nunca apontar para produção.
 
 Exemplo de formato (substituir todos os marcadores):

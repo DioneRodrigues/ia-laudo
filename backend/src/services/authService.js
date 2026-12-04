@@ -19,7 +19,7 @@ export function textField(value, max = 200) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > max) invalid();
   return value.trim();
 }
-export function passwordField(value, min = 12) {
+export function passwordField(value, min = 6) {
   if (typeof value !== 'string' || value.length < min || value.length > 1024) invalid();
   return value;
 }

@@ -8,10 +8,11 @@
   let state = 'idle', error = '', text = '', epoch = 0;
   let medicalCommandCount = 0;
   let medicalCommands = [];
+  let progressStage;
   let currentRecording = null;
   let closeRequested = false;
   let preservedAudio = false, lastOwnerId;
-  const draw = () => { ui?.auth(EV.Auth.getState(), preservedAudio); ui?.render({ state, error, text, medicalCommandCount, medicalCommands, exam: currentRecording?.exam, recordingId: currentRecording?.persisted ? currentRecording.id : null, errorCode: currentRecording?.errorCode }); };
+  const draw = () => { ui?.auth(EV.Auth.getState(), preservedAudio); ui?.render({ state, progressStage, error, text, medicalCommandCount, medicalCommands, exam: currentRecording?.exam, recordingId: currentRecording?.persisted ? currentRecording.id : null, errorCode: currentRecording?.errorCode }); };
   const safePatientContext = () => {
     try { return EV.getPatientContext?.() || { patientName: null, gender: null, age: null, examName: null, patientInfoRaw: null }; }
     catch (failure) { logger.warn('Falha ao capturar contexto do paciente', failure); return { patientName: null, gender: null, age: null, examName: null, patientInfoRaw: null }; }
@@ -208,17 +209,40 @@
     if (!EV.Auth.canAccess()) { draw(); return; }
     if (state !== 'ready' || !currentRecording) return;
     const operation = epoch;
-    state = 'transcribing'; error = ''; draw();
+    state = 'transcribing'; progressStage = 'preparing'; error = ''; draw();
     try {
       if (!currentRecording.persisted) await persistFinalAudio();
-      const automatic = !currentRecording.attempted; currentRecording.attempted = true;
-      const row = await EV.RecordingProcessor.processRecording(currentRecording.id, {
+      currentRecording.attempted = true;
+      const recordingId = currentRecording.id;
+      let row = await EV.RecordingProcessor.processRecording(currentRecording.id, {
         automatic: false,
         isActive: () => operation === epoch,
-        onStage: (next) => { if (operation === epoch) { state = next; draw(); } },
+        onStage: (next) => {
+          if (operation !== epoch) return;
+          progressStage = next;
+          state = next === 'submitting' ? 'submitting' : 'transcribing';
+          draw();
+        },
       });
       if (operation !== epoch) return;
-      if (!row) { fail('Gravação já está em processamento. Acompanhe no histórico.', 'ready'); return; }
+      if (!row) {
+        progressStage = 'waiting';
+        draw();
+        const deadline = Date.now() + EV.CONFIG.REQUEST_TIMEOUT_MS + 30000;
+        while (operation === epoch && EV.Auth.canAccess() && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 750));
+          if (operation !== epoch || !EV.Auth.canAccess()) return;
+          const saved = await EV.AudioStore.getRecording(recordingId);
+          if (!saved || saved.ownerUserId !== EV.Auth.getCurrentUser()?.id) break;
+          if (['success', 'failed', 'auth_required'].includes(saved.status) ||
+              (saved.status === 'pending' && saved.processing?.lastError)) {
+            row = saved;
+            break;
+          }
+        }
+        if (operation !== epoch) return;
+        if (!row) { fail('O áudio continua salvo. Confira o andamento no histórico antes de tentar novamente.', 'ready'); return; }
+      }
       currentRecording.exam = row.exam;
       text = row.transcription?.processedText || '';
       medicalCommands = row.commands || []; medicalCommandCount = medicalCommands.length;

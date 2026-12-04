@@ -183,14 +183,7 @@ export const MEDICAL_COMMANDS = [
   // =========================================================
   // MAMA — FRASES DRA. FERNANDA
   // =========================================================
-  {
-    id: "mama-nodulo-solido",
-    exams: ["mama"],
-    label: "Mama - Nódulo sólido",
-    aliases: ["nódulo sólido", "nodulo solido", "nódulo mama", "nodulo mama"],
-    replacement:
-      "Tecido glandular: Textura Heterogênea\nNódulo (s): Presença de imagem ovalada, hipoecogênica, circunscrita, homogênea, orientação paralela à pele, sem fenômenos acústicos posteriores, localizada:\n- @, às @ horas, distando @ cm do mamilo, medindo @ cm.",
-  },
+
   {
     id: "mama-cisto-simples",
     exams: ["mama"],
@@ -909,8 +902,9 @@ export function createMedicalCommandProcessor(commands) {
 
     const allowedCommands = commands.filter(
       (command) =>
-        command.active !== false && (command.exams?.includes("global") ||
-        (examContext.id !== null && command.exams?.includes(examContext.id))),
+        command.active !== false &&
+        (command.exams?.includes("global") ||
+          (examContext.id !== null && command.exams?.includes(examContext.id))),
     );
 
     logger.info(
@@ -959,7 +953,14 @@ export function createMedicalCommandProcessor(commands) {
 
       applied.push({
         id: command.id,
-        ...(command.doctorUserId ? { medicalCommandId: command.id, doctorUserId: command.doctorUserId, executed: true, negated: false } : {}),
+        ...(command.doctorUserId
+          ? {
+              medicalCommandId: command.id,
+              doctorUserId: command.doctorUserId,
+              executed: true,
+              negated: false,
+            }
+          : {}),
         label: command.label || command.id,
         alias,
         detectedText,

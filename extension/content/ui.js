@@ -51,6 +51,10 @@
             <div class="ev-session-copy"><div class="ev-status-row"><span class="ev-record-dot" aria-hidden="true"></span><h2 class="ev-status" role="status" aria-live="polite"></h2></div><p class="ev-hint"></p></div>
             <output class="ev-timer" aria-label="Tempo de gravação">00:00</output>
           </div>
+          <div class="ev-processing" hidden>
+            <div class="ev-processing-track" aria-hidden="true"></div>
+            <p class="ev-processing-description"></p>
+          </div>
           <div class="ev-wave" aria-hidden="true">${Array.from({ length: 25 }, (_, i) => `<i style="--bar:${8 + ((i * 17) % 27)}px;--delay:${-(i % 7) * 0.13}s"></i>`).join('')}</div>
           <a class="ev-local-player-link" target="_blank" rel="noopener" hidden>Ouvir áudio em nova aba</a><iframe class="ev-local-player" title="Ouvir gravação salva" hidden></iframe><p class="ev-microphone-level" role="status" hidden></p><meter class="ev-microphone-meter" min="0" max="1" value="0" hidden></meter>
           <p class="ev-error" role="alert" hidden></p>
@@ -228,7 +232,7 @@
         get('.ev-microphone-meter').value = Math.min(1, (level.rms || 0) * 15);
         get('.ev-microphone-level').textContent = level.muted ? 'Microfone sem sinal de áudio. Verifique se está conectado, ativado e sem mudo.' : level.unavailable ? 'Medidor de áudio indisponível.' : level.silent ? 'Não estamos detectando som no microfone.' : 'Microfone ativo';
       },
-      render({ state, error = '', recordingId, errorCode, text = '', medicalCommandCount = 0, medicalCommands = [], exam }) {
+      render({ state, progressStage, error = '', recordingId, errorCode, text = '', medicalCommandCount = 0, medicalCommands = [], exam }) {
         if (!authAllowed || activeView !== 'dictation') return;
         // Dá espaço para ler a expansão sem ocultar as ações; listas longas ainda rolam.
         reservedHeight = medicalCommandCount > 0 || text ? 480 : 380;
@@ -236,8 +240,21 @@
         const titles = { filtered: 'Nenhum trecho destinado ao laudo', idle: 'Pronto para gravar', requesting: 'Aguardando microfone…', recording: 'Gravando', paused: 'Gravação pausada', stopping: 'Finalizando…', ready: 'Gravação concluída', transcribing: 'Transcrevendo… Aguarde', success: 'Texto inserido no Eden', recovery: 'Transcrição recebida', error: 'Não foi possível concluir', submitting: 'Texto inserido. Enviando ao Eden…', sent: 'Comando enviado ao Eden' };
         const hints = { filtered: 'Nada foi inserido. A transcrição original está no histórico.', idle: 'Inicie o ditado e fale no seu ritmo.', requesting: 'Autorize o microfone para começar.', recording: 'Sua voz está sendo gravada pela extensão.', paused: 'A captura está pausada. Retome para continuar o mesmo ditado.', stopping: 'Preparando seu áudio.', ready: 'Ouça o áudio ou transcreva para continuar.', transcribing: 'Convertendo o áudio e expandindo os comandos médicos.', success: 'O campo Eden recebeu o novo ditado.', submitting: 'Aguardando o Eden receber o ditado.', sent: 'Confira o relatório gerado pelo Eden.', recovery: 'Confira o editor. O texto está disponível para cópia.', error: 'Confira a mensagem abaixo antes de tentar novamente.' };
         root.dataset.state = state;
-        get('.ev-status').textContent = titles[state];
-        get('.ev-hint').textContent = hints[state];
+        const stages = {
+          preparing: ['Preparando gravação…', 'Conferindo o áudio salvo e a sessão.'],
+          transcribing: ['Transcrevendo…', 'O servidor reconhece a fala, verifica comandos médicos e interpreta medidas.'],
+          commands_lookup: ['Buscando comandos médicos…', 'Carregando as frases do seu catálogo.'],
+          clinical_processing: ['Interpretando valores e comandos…', 'O texto está sendo preparado para o laudo.'],
+          inserting: ['Inserindo no Eden…', 'Aplicando o texto ao editor do exame atual.'],
+          submitting: ['Texto inserido. Enviando ao Eden…', 'Aguardando o editor receber o comando.'],
+          waiting: ['Acompanhando o processamento…', 'Outra aba está cuidando deste áudio. O resultado aparecerá aqui.'],
+        };
+        const progress = ['transcribing', 'submitting'].includes(state) ? stages[progressStage] || stages.preparing : null;
+        get('.ev-status').textContent = progress?.[0] || titles[state];
+        get('.ev-hint').hidden = !!progress;
+        get('.ev-hint').textContent = progress ? '' : hints[state];
+        get('.ev-processing').hidden = !progress;
+        get('.ev-processing-description').textContent = progress?.[1] || '';
         get('.ev-state-icon').innerHTML = icon(['success', 'sent'].includes(state) ? 'check' : 'mic');
         get('.ev-timer').hidden = !['idle', 'requesting', 'recording', 'paused', 'stopping', 'ready'].includes(state);
         get('.ev-wave').hidden = state !== 'recording';

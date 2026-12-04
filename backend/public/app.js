@@ -167,7 +167,7 @@
         const login = row ? null : field(form, 'Login', 'login', { required: true });
         const role = field(form, 'Perfil', 'role', { choices: ['DOCTOR', 'ADMIN'], value: row?.role || 'DOCTOR' });
         const password = row ? null : field(form, 'Senha inicial', 'password', { type: 'password', required: true, autocomplete: 'new-password' });
-        if (password) password.minLength = 12;
+        if (password) password.minLength = 6;
         const active = field(form, 'Ativo', 'active', { type: 'checkbox', checked: row?.active ?? true });
         submit(form, row ? 'Salvar usuário' : 'Criar usuário', async () => {
           if (row?.active && !active.checked && !confirm('Inativar este usuário e revogar suas sessões?')) return;
@@ -183,7 +183,7 @@
     function reset(row) {
       dialog('Redefinir senha', (form, close) => {
         const password = field(form, 'Nova senha', 'password', { type: 'password', required: true, autocomplete: 'new-password' });
-        password.minLength = 12;
+        password.minLength = 6;
         submit(form, 'Redefinir senha', async () => {
           if (!confirm(`Redefinir a senha de ${row.name} e encerrar suas sessões?`)) return;
           await fetchData(`${base}/${row.id}/reset-password`, 'POST', { password: password.value });

@@ -63,7 +63,27 @@
         const card = el(expanded ? 'article' : 'details', 'ev-mask-card'), summary = el(expanded ? 'header' : 'summary', 'ev-mask-summary');
         summary.append(el('strong', '', command.label), el('span', '', `${command.category || command.examContextId} · ${command.active === false ? 'Inativo' : 'Ativo'}`)); card.append(summary);
         const body = el('div', 'ev-mask-card-body');
-        body.append(el('p', '', `Expressões: ${command.aliases.join(' · ')}`), el('pre', 'ev-mask-replacement', command.replacement));
+        if (expanded) {
+          body.append(el('p', '', `Expressões: ${command.aliases.join(' · ')}`));
+        } else if (command.aliases.length) {
+          const group = el('div', 'ev-spoken-command');
+          const aliases = el('ul', 'ev-mask-alias-list');
+          const help = el('span', 'ev-spoken-command-help', command.active === false
+            ? 'Este comando está inativo. Ative-o para usar no ditado.'
+            : 'Fale este comando durante o ditado para inserir a frase abaixo.');
+          help.id = `ev-spoken-help-${results.childElementCount}`;
+          for (const alias of command.aliases) {
+            const item = el('li');
+            const phrase = el('span', 'ev-spoken-command-phrase', alias);
+            phrase.tabIndex = 0;
+            phrase.setAttribute('aria-describedby', help.id);
+            item.append(phrase);
+            aliases.append(item);
+          }
+          group.append(el('p', 'ev-spoken-command-label', 'O que falar'), aliases, help);
+          body.append(group, el('p', 'ev-spoken-command-label', 'Texto inserido'));
+        }
+        body.append(el('pre', 'ev-mask-replacement', command.replacement));
         if (command.updatedAt) body.append(el('p', '', `Última alteração: ${new Date(command.updatedAt).toLocaleString('pt-BR')}`));
         const actions = el('div', 'ev-catalog-actions');
         if (onSave) {

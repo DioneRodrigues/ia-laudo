@@ -251,3 +251,38 @@
 #eden-voice-transcriber-root .ev-command-alias-row { display: flex; flex-wrap: wrap; gap: 7px; }
 #eden-voice-transcriber-root .ev-command-alias-row input { flex: 1 1 130px; width: auto; }
 #eden-voice-transcriber-root .ev-mask-view :is(input, select):focus-visible { outline: 2px solid var(--ev-orange); outline-offset: 2px; }
+
+#eden-voice-transcriber-root .ev-processing {
+  display: grid; gap: 8px; padding: 10px 12px;
+  border: 1px solid #e5dff1; border-radius: 10px; background: var(--ev-surface);
+  color: var(--ev-muted); font-size: 12px;
+}
+#eden-voice-transcriber-root .ev-processing-track { height: 4px; overflow: hidden; border-radius: 8px; background: #e2d9ef; }
+#eden-voice-transcriber-root .ev-processing-track::after {
+  content: ""; display: block; width: 35%; height: 100%; border-radius: inherit;
+  background: var(--ev-purple); animation: ev-processing-slide 1.5s ease-in-out infinite alternate;
+}
+@keyframes ev-processing-slide { to { transform: translateX(185%); } }
+@media (prefers-reduced-motion: reduce) {
+  #eden-voice-transcriber-root .ev-processing-track::after { animation: none; }
+}
+
+#eden-voice-transcriber-root .ev-spoken-command { position: relative; min-width: 0; }
+#eden-voice-transcriber-root .ev-spoken-command-label { color: var(--ev-muted); font-size: 11px; font-weight: 700; }
+#eden-voice-transcriber-root .ev-spoken-command .ev-mask-alias-list { gap: 6px; margin-top: 5px; }
+#eden-voice-transcriber-root .ev-spoken-command .ev-mask-alias-list li { max-width: 100%; padding: 0; background: transparent; }
+#eden-voice-transcriber-root .ev-spoken-command-phrase {
+  display: inline-block; max-width: 100%; padding: 5px 9px; border: 1px solid #cfc1e5;
+  border-radius: 8px; background: #eee8f8; color: #49366e; font-size: 13px;
+  font-weight: 750; overflow-wrap: anywhere; cursor: help;
+}
+#eden-voice-transcriber-root .ev-spoken-command-phrase:is(:hover, :focus-visible) {
+  background: #ded2f1; outline: 2px solid var(--ev-purple); outline-offset: 2px;
+}
+#eden-voice-transcriber-root .ev-spoken-command-help {
+  position: absolute; z-index: 1; inset: auto auto calc(100% - 12px) 0;
+  width: max-content; max-width: 100%; padding: 6px 9px; border-radius: 7px;
+  background: #392c55; color: white; font-size: 11px; line-height: 1.4;
+  opacity: 0; pointer-events: none;
+}
+#eden-voice-transcriber-root .ev-spoken-command:has(.ev-spoken-command-phrase:is(:hover, :focus-visible)) .ev-spoken-command-help { opacity: 1; }
