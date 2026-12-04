@@ -35,7 +35,7 @@
           </form>
           <button type="button" class="ev-auth-retry" hidden>Tentar conexão novamente</button>
         </section>
-        <div class="ev-account" hidden><span class="ev-user-name"></span><span class="ev-offline" hidden>Sem conexão. Áudio será preservado localmente.</span><button type="button" class="ev-logout">Sair</button></div>
+        <div class="ev-account" hidden><strong class="ev-user-name"></strong><span class="ev-offline" hidden>Sem conexão. Áudio será preservado localmente.</span><button type="button" class="ev-logout">Sair</button></div>
         <div class="ev-clinical" hidden>
         <nav class="ev-tabs" role="tablist" aria-label="Seções do Eden Voice">
           <button type="button" class="ev-tab" role="tab" id="ev-tab-dictation" aria-controls="ev-view-dictation" aria-selected="true">Ditado</button>
@@ -163,7 +163,13 @@
         get('.ev-auth-view').hidden = authAllowed;
         get('.ev-clinical').hidden = !authAllowed;
         get('.ev-account').hidden = !authAllowed;
-        get('.ev-user-name').textContent = authAllowed ? snapshot.user.name : '';
+        const name = authAllowed ? snapshot.user.name.trim() : '';
+        const doctor = authAllowed && snapshot.user.role === 'DOCTOR';
+        const titled = /^dr(?:a)?\.?(?:\s|$)/i.test(name);
+        const greeting = doctor && /^dra\.?(?:\s|$)/i.test(name) ? 'Bem-vinda' : 'Bem-vindo';
+        get('.ev-user-name').textContent = name
+          ? `${greeting}, ${doctor && !titled ? 'Dr. ' : ''}${name}`
+          : '';
         get('.ev-offline').hidden = snapshot.state !== 'offline';
         get('.ev-auth-status').textContent = snapshot.state === 'initializing' ? 'Carregando Eden Voice...'
           : snapshot.code ? EV.Auth.message(snapshot.code) : 'Acesse sua conta para continuar.';

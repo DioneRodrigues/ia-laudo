@@ -56,7 +56,7 @@
     return node;
   };
   function field(form, label, name, options = {}) {
-    const wrapper = el('label', label);
+    const wrapper = el('label', label, options.type === 'checkbox' ? 'check-field' : 'form-field');
     const input = el(options.choices ? 'select' : 'input');
     if (options.choices) for (const value of options.choices) input.append(el('option', value));
     else input.type = options.type || 'text';
@@ -147,7 +147,12 @@
   function dialog(title, build) {
     const modal = el('dialog');
     const form = el('form', null, 'platform-form');
-    modal.append(actions(el('h2', title), action('Fechar', () => modal.close())), form);
+    const heading = el('h2', title);
+    heading.id = 'dialog-title';
+    modal.setAttribute('aria-labelledby', heading.id);
+    const toolbar = actions(heading, action('Fechar', () => modal.close()));
+    toolbar.classList.add('dialog-header');
+    modal.append(toolbar, form);
     modal.onclose = () => modal.remove();
     build(form, () => modal.close());
     root.append(modal);
@@ -224,7 +229,9 @@
     if (doctor.role !== 'DOCTOR') throw Error('Usuário sem perfil médico.');
     page.append(el('h2', doctor.name));
     const tabs = [['Visão geral', ''], ['Frases', '/commands'], ['Perfil IA', '/ai-profile'], ['Vocabulário', '/vocabulary'], ['Histórico', '/history'], ['Transcrições', '/transcriptions']];
-    page.append(actions(...tabs.map(([name, path]) => link(name, '/app/doctors/' + id + path))));
+    const navigation = actions(...tabs.map(([name, path]) => link(name, '/app/doctors/' + id + path)));
+    navigation.classList.add('doctor-tabs');
+    page.append(navigation);
     const panel = el('section');
     page.append(panel);
     if (tab === 'commands') await commandsPage(panel, id);
@@ -402,7 +409,14 @@
     const title = menu.find(([, route]) => route === path)?.[0] || (admin && path.startsWith('/doctors/') ? 'Médicos' : 'Eden Voice');
     const shell = el('div', null, 'app-shell'), sidebar = el('aside', null, 'sidebar'), nav = el('nav');
     sidebar.append(brand());
-    for (const [label, route] of menu) nav.append(link(label, '/app' + route));
+    nav.setAttribute('aria-label', 'Navegação principal');
+    for (const [label, route] of menu) {
+      const group = admin ? { '/users': 'Equipe', '/commands': 'Configuração clínica', '/transcriptions': 'Acompanhamento' }[route] : null;
+      if (group) nav.append(el('span', group, 'nav-group'));
+      const item = link(label, '/app' + route);
+      if (route === '/doctors' && path.startsWith('/doctors/')) item.setAttribute('aria-current', 'location');
+      nav.append(item);
+    }
     const account = el('footer');
     account.append(el('strong', user.name), el('small', user.role === 'ADMIN' ? 'Administrador' : 'Médico'), action('Sair', async () => {
       try { await fetchData('/auth/logout', 'POST'); } finally { clearSession(); login(); }

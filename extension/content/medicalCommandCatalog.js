@@ -6,9 +6,16 @@
   };
   const contexts = [['mama', 'Mama'], ['tireoide', 'Tireoide'], ['transvaginal', 'Transvaginal'], ['abdome', 'Abdome'], ['global', 'Global (todos os exames)']];
   const button = (text, action) => { const n = el('button', 'ev-mask-retry', text); n.type = 'button'; n.onclick = action; return n; };
-  function render(container, { commands = [], loading = false, error = '', onRetry = () => {}, onSave, onAudit, source, expanded = false } = {}) {
+  function render(container, { commands = [], loading = false, error = '', onRetry = () => {}, onSave, onAudit, source, expanded = false, onOpenWeb } = {}) {
     container.replaceChildren();
-    container.append(el('h2', '', 'Meus comandos'));
+    const heading = el('div', 'ev-mask-page-heading');
+    heading.append(el('h2', '', 'Meus comandos'));
+    container.append(heading);
+    if (onOpenWeb) {
+      const openWeb = button('Editar frases', onOpenWeb);
+      openWeb.classList.add('ev-command-primary');
+      heading.append(openWeb);
+    }
     if (loading) { container.append(el('p', '', 'Carregando comandos…')); return; }
     if (error) { container.append(el('p', 'ev-mask-error', error), button('Tentar novamente', onRetry)); return; }
     if (source === 'legacy') container.append(el('p', 'ev-mask-message', 'O ditado está usando o catálogo legado. Seus comandos salvos serão usados quando o servidor ativar o catálogo pessoal.'));
@@ -32,9 +39,11 @@
       form.append(button('Adicionar expressão', () => addAlias()));
       const replacement = field('Texto inserido', el('textarea')); replacement.rows = 9; replacement.required = true; replacement.maxLength = 30000; replacement.value = command.replacement || '';
       const active = field('Ativo', el('input')); active.type = 'checkbox'; active.checked = command.active !== false;
-      const submit = el('button', 'ev-mask-retry', 'Salvar'); submit.type = 'submit';
+      const submit = el('button', 'ev-mask-retry ev-command-primary', 'Salvar'); submit.type = 'submit';
       const localError = el('p', 'ev-mask-error'); localError.setAttribute('role', 'alert');
-      form.append(submit, button('Cancelar', () => editor.replaceChildren()), localError);
+      const actions = el('div', 'ev-catalog-actions');
+      actions.append(submit, button('Cancelar', () => editor.replaceChildren()));
+      form.append(actions, localError);
       form.onsubmit = async event => {
         event.preventDefault(); submit.disabled = true; localError.textContent = '';
         try {
@@ -56,20 +65,22 @@
         const body = el('div', 'ev-mask-card-body');
         body.append(el('p', '', `Expressões: ${command.aliases.join(' · ')}`), el('pre', 'ev-mask-replacement', command.replacement));
         if (command.updatedAt) body.append(el('p', '', `Última alteração: ${new Date(command.updatedAt).toLocaleString('pt-BR')}`));
+        const actions = el('div', 'ev-catalog-actions');
         if (onSave) {
-          body.append(button('Editar', () => edit(command)), button(command.active ? 'Inativar' : 'Ativar', async event => {
+          actions.append(button('Editar', () => edit(command)), button(command.active ? 'Inativar' : 'Ativar', async event => {
             if (command.active && !confirm('Inativar esta frase?')) return;
             event.currentTarget.disabled = true;
             try { await onSave(command, { active: !command.active }); } catch (e) { message.textContent = e.message; event.target.disabled = false; }
           }));
         }
-        if (onAudit) body.append(button('Ver auditoria', async () => {
+        if (onAudit) actions.append(button('Ver auditoria', async () => {
           try {
             const events = await onAudit(command); const audit = el('div');
             for (const event of events) audit.append(el('p', '', `${new Date(event.createdAt).toLocaleString('pt-BR')} · ${event.action} · Ator: ${event.actorUserId || '—'} · ${JSON.stringify(event.metadata)}`));
             body.querySelector('.ev-command-audit')?.remove(); audit.className = 'ev-command-audit'; body.append(audit);
           } catch (e) { message.textContent = e.message; }
         }));
+        if (actions.childElementCount) body.append(actions);
         card.append(body); results.append(card);
       }
     };
