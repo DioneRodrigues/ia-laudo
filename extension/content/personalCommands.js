@@ -36,7 +36,7 @@
   });
   EV.PersonalCommands = { load, clear,
     snapshot: () => owner === current() && EV.Auth.canAccess() ? cached : null,
-    list: async () => (await request('/me/medical-commands?includeInactive=true')).commands,
+    list: async () => (await request('/me/medical-commands')).commands,
     async save(command, body) {
       await request(command?.id ? `/me/medical-commands/${command.id}` : '/me/medical-commands', command?.id ? 'PATCH' : 'POST', body);
       clear(); await load();
