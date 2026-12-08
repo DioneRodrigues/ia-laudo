@@ -93,6 +93,14 @@ export function createMedicalCommandService(database) {
         return commandDTO(await getRecord(tx, command.id, ownerId));
       });
     },
+    async remove(id, actorUserId) {
+      available();
+      return transaction(database, async tx => {
+        const command = await getRecord(tx, id);
+        await tx.medicalCommand.delete({ where: { id: command.id } });
+        await audit(tx, actorUserId, 'MEDICAL_COMMAND_DELETED', 'MedicalCommand', command.id, { doctorUserId: command.doctorUserId });
+      });
+    },
     async history(id) {
       available(); await getRecord(database, id);
       return database.auditEvent.findMany({ where: { entityType: 'MedicalCommand', entityId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 200 });

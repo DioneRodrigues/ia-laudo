@@ -84,6 +84,19 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
     assert.equal((await request('PATCH', `/me/medical-commands/${otherExam.id}`, ta, { examContextId: 'mama' })).statusCode, 409);
     assert.equal((await request('POST', '/me/medical-commands', ta, { ...body('Global'), examContextId: 'global' })).statusCode, 409);
   });
+  await t.test('somente ADMIN exclui comandos e registra a exclusão na auditoria', async () => {
+    const command = await save('/me/medical-commands', ta, { ...body('Frase para excluir'), aliases: ['exclusão de teste'] });
+    const path = `/admin/medical-commands/${command.id}`;
+    assert.equal((await request('DELETE', path)).statusCode, 401);
+    assert.equal((await request('DELETE', path, ta)).statusCode, 403);
+    assert.equal((await request('DELETE', path, tm)).statusCode, 200);
+    assert.equal((await request('DELETE', path, tm)).statusCode, 404);
+    assert.equal((await request('GET', '/medical-commands', ta)).json().commands.some(c => c.id === command.id), false);
+    assert.equal(await database.medicalCommandAlias.count({ where: { medicalCommandId: command.id } }), 0);
+    const event = await database.auditEvent.findFirst({ where: { entityId: command.id, action: 'MEDICAL_COMMAND_DELETED' } });
+    assert.equal(event.actorUserId, admin.id);
+    assert.deepEqual(event.metadata, { doctorUserId: a.id });
+  });
   await t.test('15–16,19–21 catálogo dinâmico, detector, inativos e system volume', async () => {
     const commands = (await request('GET', '/medical-commands', ta)).json().commands;
     assert.equal(createMedicalCommandProcessor(commands)('cisto simples', {}, quiet, { examName: 'mama' }), 'FRASE A');
@@ -183,6 +196,9 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
       await page.getByText('MEDICAL_COMMAND_DISABLED', { exact: true }).first().waitFor();
       const record = await database.medicalCommand.findFirst({ where: { doctorUserId: a.id, label: 'Teste do editor' }, include: { aliases: true } });
       assert.equal(record.active, false); assert.equal(record.aliases.length, 1);
+      await page.goto(origin + '/app/doctors/' + a.id + '/commands');
+      await card.getByRole('button', { name: 'Excluir', exact: true }).click();
+      await card.waitFor({ state: 'detached' });
       await page.locator('.sidebar footer button').click();
       await page.locator('.login-card').waitFor({ state: 'visible' });
       assert.equal(await catalog.count(), 0);
@@ -199,6 +215,7 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
       await page.getByLabel('Texto inserido').fill('Minha frase @');
       await page.getByRole('button', { name: 'Salvar', exact: true }).click();
       await page.getByText('Minha frase', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Excluir', exact: true }).count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await page.setViewportSize({ width: 1920, height: 1080 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

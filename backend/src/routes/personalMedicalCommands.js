@@ -21,6 +21,10 @@ export default async function personalMedicalCommandRoutes(app, { database }) {
     admin.post('/admin/users/:doctorId/medical-commands', async (r, reply) => reply.code(201).send(result({ command: await service.save({ doctorUserId: r.params.doctorId, body: r.body, actorUserId: r.user.id }) })));
     admin.get('/admin/medical-commands/:id', async r => result({ command: await service.get(r.params.id) }));
     admin.patch('/admin/medical-commands/:id', async r => result({ command: await service.save({ id: r.params.id, body: r.body, actorUserId: r.user.id }) }));
+    admin.delete('/admin/medical-commands/:id', async r => {
+      await service.remove(r.params.id, r.user.id);
+      return result({ deleted: true });
+    });
     admin.get('/admin/medical-commands/:id/audit', async r => result({ events: await service.history(r.params.id) }));
   });
 }

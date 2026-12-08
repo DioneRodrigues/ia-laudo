@@ -208,6 +208,10 @@
     const { commands } = await fetchData(doctorId ? base : base + '?includeInactive=true');
     EdenVoice.MedicalCommandCatalog.render(page, {
       commands, expanded: true,
+      onDelete: user.role === 'ADMIN' && doctorId ? async command => {
+        await fetchData(`/admin/medical-commands/${command.id}`, 'DELETE');
+        toast('Comando excluído.');
+      } : undefined,
       onSave: async (command, body) => {
         await fetchData(command.id ? `${doctorId ? '/admin/medical-commands' : base}/${command.id}` : base,
           command.id ? 'PATCH' : 'POST', body);
@@ -348,7 +352,7 @@
     page.append(list);
   }
   const adminMenu = [
-    ['Dashboard',''], ['Usuários','/users'], ['Médicos','/doctors'], ['Medical Commands','/commands'],
+    ['Dashboard',''], ['BI operacional','/bi'], ['Usuários','/users'], ['Médicos','/doctors'], ['Medical Commands','/commands'],
     ['Prompts de IA','/prompts'], ['Transcrições','/transcriptions'], ['Gravações','/recordings'],
     ['Auditoria','/audit'], ['Configurações','/settings'],
   ];
@@ -365,6 +369,8 @@
         cards.append(card);
       }
       page.append(cards);
+    } else if (admin && path === '/bi') {
+      await EdenOperationalBi.mount(page, fetchData);
     } else if (path === '' || path === '/profile' && !admin) {
       page.append(el('p', user.name), el('p', user.login));
       if (!path) page.append(link('Editar minhas frases', '/app/my/commands'));

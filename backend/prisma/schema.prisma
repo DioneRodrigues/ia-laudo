@@ -163,5 +163,6 @@ model AudioRecording {
   processingUntil DateTime? @db.Timestamptz(3)
   doctor User @relation(fields: [doctorUserId], references: [id], onDelete: Restrict)
   @@index([doctorUserId, createdAt])
+  @@index([createdAt])
   @@index([deletedAt, retentionUntil])
 }

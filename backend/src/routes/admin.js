@@ -7,6 +7,7 @@ const assets = {
   'commandCatalog.js': ['commandCatalog.generated.js', 'text/javascript'],
   'ai.js': ['ai.js', 'text/javascript'],
   'audio.js': ['audio.js', 'text/javascript'],
+  'bi.js': ['bi.js', 'text/javascript'],
   'errorMessages.js': ['errorMessages.js', 'text/javascript'],
   'transcriptionDetails.js': ['transcriptionDetails.js', 'text/javascript'],
 };

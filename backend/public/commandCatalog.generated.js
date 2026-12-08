@@ -6,7 +6,7 @@
   };
   const contexts = [['mama', 'Mama'], ['tireoide', 'Tireoide'], ['transvaginal', 'Transvaginal'], ['abdome', 'Abdome'], ['global', 'Global (todos os exames)']];
   const button = (text, action) => { const n = el('button', 'ev-mask-retry', text); n.type = 'button'; n.onclick = action; return n; };
-  function render(container, { commands = [], loading = false, error = '', onRetry = () => {}, onSave, onAudit, source, expanded = false, onOpenWeb } = {}) {
+  function render(container, { commands = [], loading = false, error = '', onRetry = () => {}, onSave, onDelete, onAudit, source, expanded = false, onOpenWeb } = {}) {
     container.replaceChildren();
     const heading = el('div', 'ev-mask-page-heading');
     heading.append(el('h2', '', 'Meus comandos'));
@@ -24,6 +24,7 @@
     const edit = (command = {}) => {
       editor.replaceChildren();
       const form = el('form', 'ev-command-form');
+      if (command.id) form.dataset.commandId = command.id;
       const field = (title, input) => { const label = el('label', 'ev-command-field', title); label.append(input); form.append(label); return input; };
       const label = field('Nome', el('input')); label.value = command.label || ''; label.required = true; label.maxLength = 200;
       const exam = field('Contexto do exame', el('select'));
@@ -54,10 +55,12 @@
       editor.append(form); label.focus();
     };
     if (onSave) container.insertBefore(button('Novo comando', () => edit()), editor);
-    if (!commands.length) container.append(el('p', 'ev-mask-message', 'Nenhum comando cadastrado para este médico.'));
+    const empty = el('p', 'ev-mask-message', 'Nenhum comando cadastrado para este médico.');
+    container.append(empty);
     const search = el('input', 'ev-mask-search'); search.type = 'search'; search.placeholder = 'Buscar por nome ou expressão'; search.setAttribute('aria-label', 'Buscar comandos'); container.append(search);
     const results = el('div', 'ev-mask-results'); container.append(results);
     const draw = () => {
+      empty.hidden = commands.length > 0;
       results.replaceChildren();
       for (const command of commands.filter(c => [c.label, ...c.aliases].join(' ').toLocaleLowerCase('pt-BR').includes(search.value.toLocaleLowerCase('pt-BR')))) {
         const card = el(expanded ? 'article' : 'details', 'ev-mask-card'), summary = el(expanded ? 'header' : 'summary', 'ev-mask-summary');
@@ -93,6 +96,19 @@
             try { await onSave(command, { active: !command.active }); } catch (e) { message.textContent = e.message; event.target.disabled = false; }
           }));
         }
+        if (onDelete && command.id) actions.append(button('Excluir', async event => {
+          if (!confirm(`Excluir definitivamente o comando “${command.label}”?`)) return;
+          const control = event.currentTarget;
+          control.disabled = true;
+          message.textContent = '';
+          try {
+            await onDelete(command);
+            commands = commands.filter(entry => entry.id !== command.id);
+            if (editor.firstElementChild?.dataset.commandId === command.id) editor.replaceChildren();
+            draw();
+          } catch (e) { message.textContent = e.message; }
+          finally { control.disabled = false; }
+        }));
         if (onAudit) actions.append(button('Ver auditoria', async () => {
           try {
             const events = await onAudit(command); const audit = el('div');

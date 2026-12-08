@@ -1,5 +1,6 @@
 import { requireRole } from '../plugins/auth.js';
 import { fail } from '../services/authService.js';
+import { loadOperationalBi } from '../services/operationalBi.js';
 
 export default async function platformData(app, { database, store }) {
   app.addHook('preHandler', app.authenticateRequest);
@@ -41,5 +42,14 @@ export default async function platformData(app, { database, store }) {
     const today = new Date().toDateString();
     const logs = store.list().filter(log => new Date(log.timestamp).toDateString() === today);
     return result({ users, doctors, transcriptions: logs.length, errors: logs.filter(log => log.status === 'error').length, recordings: storage._count, bytes: storage._sum.sizeBytes || 0 });
+  });
+  app.get('/admin/bi', admin, async (request, reply) => {
+    const { days = '7', doctor, exam } = request.query;
+    if (!['1', '7', '14', '30'].includes(days) ||
+      [doctor, exam].some(value => value !== undefined && (typeof value !== 'string' || value.length > 100))) {
+      fail('VALIDATION_ERROR', 'Filtros inválidos.', 400);
+    }
+    reply.header('Cache-Control', 'no-store');
+    return result(await loadOperationalBi(db(), store, { days: Number(days), doctor, exam }));
   });
 }
