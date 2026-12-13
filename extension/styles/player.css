@@ -1,5 +1,5 @@
-:root { color-scheme: light; font: 13px/1.4 "Segoe UI", Arial, sans-serif; color: #302a40; background: #f6f4fa; }
+:root { color-scheme: light; font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif; color: #211a33; background: #f7f5fb; }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 8px 10px; }
-p { margin: 0 0 4px; min-height: 18px; color: #5b4f82; font-size: 11px; }
+p { margin: 0 0 4px; min-height: 18px; color: #625b76; }
 audio { display: block; width: 100%; height: 40px; }

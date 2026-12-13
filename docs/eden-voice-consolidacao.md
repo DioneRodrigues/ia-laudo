@@ -37,3 +37,18 @@ Abra `/app`. A rota `/admin` redireciona para a mesma aplicação. O monitoramen
 5. Verifique o acesso DOCTOR a Histórico e Meu perfil e confirme que Usuários e demais áreas ADMIN não aparecem.
 
 Para rollback, faça redeploy do commit anterior. O banco, sessões e volume de áudio usam os modelos existentes.
+
+## Estrutura da interface
+
+O painel `/app` continua sem build. Os scripts de `backend/public` são carregados nesta ordem de responsabilidade:
+
+- `ui.js`: componentes compartilhados (`EdenUI`): botões, campos, tabelas, filtros, diálogos, painel lateral e formatação.
+- `pages.js`: uma função por tela (`EdenPages`).
+- `app.js`: sessão, rotas e menu.
+- `ai.js`, `audio.js`, `bi.js` e `transcriptionDetails.js`: áreas específicas, montadas pelas páginas.
+
+Um asset novo em `backend/public` precisa ser registrado em `backend/src/routes/admin.js`. A CSP bloqueia recursos remotos e atributos `style`.
+
+O catálogo de frases é compartilhado com a extensão. Edite `extension/content/medicalCommandCatalog.js` e rode `npm run build:extension` em `backend`.
+
+Na extensão, violeta indica ação e laranja indica voz. A onda desenha o nível real do microfone, por isso fica plana quando não há som.

@@ -11,6 +11,12 @@
     const total = Math.max(0, Math.floor(seconds || 0));
     return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
   };
+  const decimal = (number) => Number(number).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+  const describeMeasurement = (item) => {
+    const values = item.values || (item.value != null ? [item.value] : []);
+    const volume = Number.isFinite(item.volume) ? ` · volume ${decimal(item.volume)} ${item.volumeUnit || 'cm³'}` : '';
+    return `${item.structure?.replaceAll('_', ' ') || 'Estrutura não identificada'}: ${values.map(decimal).join(' × ')} ${item.unit || ''}${volume}`.trim();
+  };
   const section = (title, content) => {
     const wrapper = element("section", "ev-log-detail-section");
     wrapper.append(element("h4", "", title), content);
@@ -75,7 +81,7 @@
     const message = element('span', 'ev-audio-message'); message.setAttribute('role', 'status');
     const close = button('ev-audio-close', 'Fechar áudio');
     const playerURL = chrome.runtime.getURL(`storage/player.html?id=${encodeURIComponent(id)}`);
-    const external = element('a', '', 'Abrir player em nova aba'); external.href = playerURL; external.target = '_blank'; external.rel = 'noopener';
+    const external = element('a', '', 'Abrir em nova aba'); external.href = playerURL; external.target = '_blank'; external.rel = 'noopener';
     heading.append(message, close, external);
     const frame = element('iframe', 'ev-audio-extension-player');
     frame.title = 'Player local protegido da extensão'; frame.allow = 'autoplay';
@@ -103,7 +109,7 @@
       message.textContent = 'Abrindo o reprodutor local da extensão…';
       frame.src = playerURL;
       timeout = setTimeout(() => {
-        message.textContent = 'O player não carregou. Use “Abrir player em nova aba”. O áudio continua salvo.';
+        message.textContent = 'O player não carregou. Use “Abrir em nova aba”. O áudio continua salvo.';
         panel.classList.add('ev-audio-error'); listen.hidden = false;
       }, 12000);
     };
@@ -159,7 +165,7 @@
       if (!row.filterDetails?.segments) filtered.textContent = row.transcription?.filteredText ?? 'Filtro ainda não aplicado';
       ignored.replaceChildren(...(row.filterDetails?.segments || []).filter((s) => !s.includeInReport).map((s) => element('p', '', describeSegment(s))));
       systemCommands.textContent = (row.systemCommands || []).map(c => `${c.label || c.id}\nExpressão detectada: "${c.detectedText}"\nAção: ${c.action}\nExecutado: ${c.executed ? 'Sim' : 'Não'}`).join('\n\n') || 'Nenhum comando do sistema identificado.';
-      measurements.textContent = JSON.stringify(row.measurements || [], null, 2);
+      measurements.textContent = (row.measurements || []).map(describeMeasurement).join('\n') || 'Nenhuma medida identificada.';
       if (row.insertion?.skipped) note.textContent = 'Nenhum trecho destinado ao laudo. Original preservado; nada inserido.';
     }
     async function run(action, deleting = false) {
@@ -179,7 +185,7 @@
     if (!view || !view.list.isConnected) {
       releasePlayers(); container.replaceChildren();
       const toolbar = element('div', 'ev-history-toolbar');
-      const back = button('ev-history-back', '‹ Ditado'); back.onclick = () => view.handlers.onBack();
+      const back = button('ev-history-back', 'Voltar ao ditado'); back.onclick = () => view.handlers.onBack();
       const title = element('h2', '', 'Gravações locais'); const count = element('span', 'ev-history-count');
       toolbar.append(back, title, count);
       const list = element('div', 'ev-history-list');
@@ -202,7 +208,7 @@
     render(container, logs, selectedId, { onSelect, onClear, onBack }) {
       container.replaceChildren();
       const toolbar = element("div", "ev-history-toolbar");
-      const back = element("button", "ev-history-back", "‹ Ditado");
+      const back = element("button", "ev-history-back", "Voltar");
       back.type = "button"; back.onclick = onBack;
       toolbar.append(back, element("h2", "", selectedId ? "Detalhes do ditado" : "Monitoramento"));
       if (!selectedId && logs.length) {
@@ -233,7 +239,7 @@
           metadata.append(element("dt", "", term), element("dd", "", value(text)));
         }
         details.append(metadata);
-        if (!log.exam?.contextId) details.append(element('p', 'ev-exam-warning', '⚠ Exame não identificado. Comandos médicos específicos desabilitados.'));
+        if (!log.exam?.contextId) details.append(element('p', 'ev-exam-warning', 'Exame não identificado. Comandos médicos específicos desabilitados.'));
         const original = element("p", "ev-log-original-text");
         appendHighlightedText(original, log.transcription?.originalText, log.commands);
         details.append(section("Transcrição original", original));
@@ -264,7 +270,7 @@
         card.append(element("strong", "", `${log.date || "—"} ${log.time || ""}`));
         card.append(element("span", "", value(log.patient?.name)));
         card.append(element("span", "", value(log.exam?.name)));
-        card.append(element('span', log.exam?.contextId ? '' : 'ev-exam-warning', `Contexto: ${log.exam?.contextLabel || '⚠ Não identificado'} · Resolução: ${log.exam?.resolution === 'manual' ? 'Manual' : 'Automática'}`));
+        card.append(element('span', log.exam?.contextId ? '' : 'ev-exam-warning', `Contexto: ${log.exam?.contextLabel || 'Não identificado'} · Resolução: ${log.exam?.resolution === 'manual' ? 'Manual' : 'Automática'}`));
         const status = ({ recording: "Gravando", transcribing: "Transcrevendo", processing: "Processando", inserting: "Inserindo", success: "Sucesso", error: "Erro" })[log.status] || "Registro";
         card.append(element("small", "", `${duration(log.audio?.durationSeconds)} · ${log.commands?.length || 0} comandos · ${status}`));
         list.append(card);

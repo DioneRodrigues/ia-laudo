@@ -407,13 +407,6 @@
     // MAMA — FRASES DRA. FERNANDA
     // =========================================================
     {
-      id: "mama-nodulo-solido",
-      exams: ["mama"],
-      label: "Mama - N\xF3dulo s\xF3lido",
-      aliases: ["n\xF3dulo s\xF3lido", "nodulo solido", "n\xF3dulo mama", "nodulo mama"],
-      replacement: "Tecido glandular: Textura Heterog\xEAnea\nN\xF3dulo (s): Presen\xE7a de imagem ovalada, hipoecog\xEAnica, circunscrita, homog\xEAnea, orienta\xE7\xE3o paralela \xE0 pele, sem fen\xF4menos ac\xFAsticos posteriores, localizada:\n- @, \xE0s @ horas, distando @ cm do mamilo, medindo @ cm."
-    },
-    {
       id: "mama-cisto-simples",
       exams: ["mama"],
       label: "Mama - Cisto simples",
@@ -1074,7 +1067,12 @@
         }
         applied.push({
           id: command.id,
-          ...command.doctorUserId ? { medicalCommandId: command.id, doctorUserId: command.doctorUserId, executed: true, negated: false } : {},
+          ...command.doctorUserId ? {
+            medicalCommandId: command.id,
+            doctorUserId: command.doctorUserId,
+            executed: true,
+            negated: false
+          } : {},
           label: command.label || command.id,
           alias,
           detectedText,
