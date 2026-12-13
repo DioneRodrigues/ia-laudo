@@ -29,7 +29,9 @@
     "prompts:bootstrap": "node --env-file-if-exists=.env scripts/bootstrapPrompts.js",
     "test:phase5": "node --test test/aiPersonalization.test.js test/aiPersonalization.integration.test.js",
     "audio:cleanup": "node --env-file-if-exists=.env scripts/cleanupAudio.js",
-    "test:phase6": "node --test test/serverAudio.test.js test/serverAudio.integration.test.js"
+    "test:phase6": "node --test test/serverAudio.test.js test/serverAudio.integration.test.js",
+    "commands:import:fernanda": "node --env-file-if-exists=.env scripts/importMedicalCommands.js fernandar",
+    "commands:import": "node --env-file-if-exists=.env scripts/importMedicalCommands.js"
   },
   "dependencies": {
     "@fastify/cors": "^11.0.0",

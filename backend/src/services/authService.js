@@ -27,9 +27,9 @@ export function audit(tx, actorUserId, action, entityType, entityId, metadata = 
   return tx.auditEvent.create({ data: { actorUserId, action, entityType, entityId, metadata } });
 }
 // Serialize credential/session mutations, including concurrent login and revocation.
-export async function transaction(database, operation) {
+export async function transaction(database, operation, { timeout } = {}) {
   for (let attempt = 0; ; attempt++) {
-    try { return await database.$transaction(operation, { isolationLevel: 'Serializable' }); }
+    try { return await database.$transaction(operation, { isolationLevel: 'Serializable', timeout }); }
     catch (error) { if (error.code !== 'P2034' || attempt >= 3) throw error; }
   }
 }

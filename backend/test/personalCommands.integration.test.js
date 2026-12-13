@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import { buildApp } from '../src/app.js';
+import { audioConfig } from '../src/services/audioStorageService.js';
 import { hashPassword } from '../src/services/passwordService.js';
 import { createMedicalCommandService } from '../src/services/medicalCommandService.js';
 import { createMedicalCommandProcessor } from '../src/services/commandProcessor.js';
@@ -28,7 +29,7 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
   const passwordHash = await hashPassword(password);
   const [a, b, admin, inactive] = await Promise.all(['a', 'b', 'admin', 'inactive'].map(login => database.user.create({ data: { login, name: login, passwordHash, role: login === 'admin' ? 'ADMIN' : 'DOCTOR', active: login !== 'inactive' } })));
   const logs = createTranscriptionLogStore();
-  app = await buildApp({ logger: false, database, authRequired: true, medicalCommandSource: 'database', transcriptionLogStore: logs,
+  app = await buildApp({ logger: false, audioStorageConfig: audioConfig({}), database, authRequired: true, medicalCommandSource: 'database', transcriptionLogStore: logs,
     transcribeAudio: async () => 'cisto simples', clinicalFilterConfig: { ENABLE_AI_FILTER: false } });
   const request = (method, path, token, payload) => app.inject({ method, url: path, ...(payload ? { payload } : {}), headers: token ? { authorization: `Bearer ${token}` } : {} });
   async function login(name) { const r = await request('POST', '/auth/login', null, { login: name, password }); assert.equal(r.statusCode, 200, r.body); return r.json().data.token; }
@@ -148,7 +149,7 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
     assert.deepEqual((await service.get(ca.id, a.id)).aliases.sort(), ['novo alias', 'outro alias']);
   });
   await t.test('Chrome: ADMIN usa login existente, seleciona médico, cria/edita/inativa e consulta auditoria', async () => {
-    const web = await buildApp({ logger: false, database: new PrismaClient({ datasourceUrl: url.href }) });
+    const web = await buildApp({ logger: false, audioStorageConfig: audioConfig({}), database: new PrismaClient({ datasourceUrl: url.href }) });
     t.after(() => web.close());
     const origin = await web.listen({ port: 0, host: '127.0.0.1' });
     const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -160,7 +161,7 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
       await page.locator('.login-card button').click();
       await page.locator('.sidebar').waitFor();
       await page.getByRole('link', { name: 'Usuários' }).click();
-      await page.getByRole('button', { name: '+ Novo usuário' }).click();
+      await page.getByRole('button', { name: 'Novo usuário' }).click();
       const form = page.getByRole('dialog');
       await form.getByLabel('Nome').fill('Médico consolidação');
       await form.getByLabel('Login').fill('medico-consolidacao');
@@ -173,9 +174,8 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
       await created.getByText('Médico atualizado').waitFor();
 
       await page.goto(origin + '/app/doctors/' + a.id + '/commands');
-      page.on('dialog', dialog => dialog.accept());
       const catalog = page.locator('.app-page');
-      await catalog.getByRole('button', { name: 'Novo comando', exact: true }).click();
+      await catalog.getByRole('button', { name: 'Nova frase', exact: true }).click();
       await catalog.getByLabel('Nome', { exact: true }).fill('Teste do editor');
       await catalog.getByLabel('Expressão reconhecida', { exact: true }).fill('editor navegador');
       await catalog.getByLabel('Texto inserido', { exact: true }).fill('Árvore @\n@@@.');
@@ -191,6 +191,7 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
       await card.locator('pre').filter({ hasText: 'Atualizado @' }).waitFor();
       assert.equal(await card.locator('pre').innerText(), 'Atualizado @\n@@@');
       await card.getByRole('button', { name: 'Inativar', exact: true }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Inativar', exact: true }).click();
       await card.locator('header').filter({ hasText: 'Inativo' }).waitFor();
       await page.getByRole('link', { name: 'Auditoria' }).click();
       await page.getByText('MEDICAL_COMMAND_DISABLED', { exact: true }).first().waitFor();
@@ -198,6 +199,7 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
       assert.equal(record.active, false); assert.equal(record.aliases.length, 1);
       await page.goto(origin + '/app/doctors/' + a.id + '/commands');
       await card.getByRole('button', { name: 'Excluir', exact: true }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Excluir definitivamente' }).click();
       await card.waitFor({ state: 'detached' });
       await page.locator('.sidebar footer button').click();
       await page.locator('.login-card').waitFor({ state: 'visible' });
@@ -209,7 +211,7 @@ test('Fase 4: PostgreSQL, ownership, transações e ditado A/B', async t => {
       await page.getByRole('button', { name: 'Entrar' }).click();
       await page.getByRole('link', { name: 'Minhas frases' }).waitFor();
       assert.equal(await page.getByRole('link', { name: 'Usuários' }).count(), 0);
-      await page.getByRole('button', { name: 'Novo comando' }).click();
+      await page.getByRole('button', { name: 'Nova frase' }).click();
       await page.getByLabel('Nome', { exact: true }).fill('Minha frase');
       await page.getByLabel('Expressão reconhecida').fill('minha frase');
       await page.getByLabel('Texto inserido').fill('Minha frase @');

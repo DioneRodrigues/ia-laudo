@@ -69,6 +69,6 @@ test('evidência clínica explícita supera somente pontuação', () => {
   assert.equal(filterClinicalDictation('Dimensões 2 por 3, certo?', context).segments[0].reason, 'clinical_measurement');
 });
 test('negação de comando continua prevalecendo sobre medidas', () => {
-  const result = prepareClinicalDictation('Não tem nódulo sólido, medindo 2 por 3.', { examName: 'Mama' }, silent);
+  const result = prepareClinicalDictation('Não tem nódulo irregular, medindo 2 por 3.', { examName: 'Mama' }, silent);
   assert.equal(result.filteredText, ''); assert.equal(result.filterDetails.segments[0].reason, 'negated_medical_command');
 });

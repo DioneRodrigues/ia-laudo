@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 
 const assets = {
   'app.js': ['app.js', 'text/javascript'],
+  'ui.js': ['ui.js', 'text/javascript'],
+  'pages.js': ['pages.js', 'text/javascript'],
   'styles.css': ['admin.css', 'text/css'],
   'clinic-logo.png': ['clinic-logo.png', 'image/png'],
   'commandCatalog.js': ['commandCatalog.generated.js', 'text/javascript'],

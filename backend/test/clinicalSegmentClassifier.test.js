@@ -12,7 +12,7 @@ const examples = [
   ['Abdome', 'Você já fez cirurgia?\nSim, fiz ano passado.\nAusência da vesícula.\nColédoco mede 3,3 milímetros.', [2, 3]],
   ['Tireoide', 'Lobo direito, 4,5 por 4,2 por 2,0.\nLobo esquerdo, 1,5 por 4,2 por 3,2.\nIstmo, 1,5 por 2,0 por 5,3.', [0, 1, 2]],
   ['Mama', 'Siliconoma, ok.', [0]],
-  ['Mama', 'Não tem nódulo sólido.', [0]],
+  ['Mama', 'Não tem nódulo irregular.', [0]],
 ];
 for (const [index, [examName, text, ids]] of examples.entries()) test(`contrato com classificação simulada: exemplo ${index + 1}`, async () => {
   const result = await prepareClinicalDictationWithAI(text, { examName }, silent, {
@@ -29,7 +29,7 @@ for (const [index, [examName, text, ids]] of examples.entries()) test(`contrato 
   }
 });
 test('proteção determinística vence exclusão da IA sem proteger alias negado', async () => {
-  const result = await prepareClinicalDictationWithAI('Siliconeoma, ok. Não tem nódulo sólido.', { examName: 'Mama' }, silent, {
+  const result = await prepareClinicalDictationWithAI('Siliconeoma, ok. Não tem nódulo irregular.', { examName: 'Mama' }, silent, {
     classifier: async ({ segments }) => decision(segments, []),
   });
   assert.equal(result.filteredText, 'Siliconeoma, ok.');

@@ -1,0 +1,346 @@
+{
+  "doctorLogin": "fernandar",
+  "source": "FRADES DRA FERNANDA (1).docx",
+  "commands": [
+    {
+      "examContextId": "mama",
+      "label": "Nódulo sólido",
+      "aliases": [
+        "nódulo sólido",
+        "nodulo solido"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea\nNódulo (s): Presença de imagem ovalada, hipoecogênica, circunscrita, homogênea, orientação paralela à pele, sem fenômenos acústicos posteriores, localizada:\n- @, às @ horas, distando @ cm do mamilo, medindo @ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Cisto simples",
+      "aliases": [
+        "cisto simples"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea\nCisto (s): Presença de imagens anecóicas, contornos regulares de limites bem definidos, sugestivas de cistos simples, assim localizadas:"
+    },
+    {
+      "examContextId": "mama",
+      "label": "Linfonodo intramamário",
+      "aliases": [
+        "linfonodo intramamário",
+        "linfonodo intramamario"
+      ],
+      "replacement": "Linfonodo intramamário (s): Nota-se no QSL, imagem nodular, hipoecóica, com o centro ecogênico, contornos regulares e limites precisos, medindo @@@ cm, sugestiva de linfonodo intramamário."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Ectasia Ductal",
+      "aliases": [
+        "ectasia ductal"
+      ],
+      "replacement": "Descrições Anexas:\nPresença de imagem anecóica, retroareolar bilateral, sugestiva de ectasia ductal.\n\nHipótese diagnóstica:\n- Ectasia ductal retroareolar bilateral.\n- Achados ultrassonográficos benignos. (BI-RADS 2).\n\nSugere- se controle ultrassonográfico anual ou bianual, a critério clínico."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Esteatonecrose",
+      "aliases": [
+        "esteatonecrose"
+      ],
+      "replacement": "Esteatonecrose (s): - Presença de imagem heterogênea, com distorção arquitetural, com sombra acústica posterior em leito de cirurgia prévia, localizada no QSE às 2 horas, distando 5,0 cm do mamilo, medindo @@@ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Siliconoma",
+      "aliases": [
+        "siliconoma",
+        "siliconeoma"
+      ],
+      "replacement": "- Imagem hiperecóica, contornos bem definidos, sem fenômeno acústico posterior, podendo corresponder a siliconoma."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Aglomerado Cístico",
+      "aliases": [
+        "aglomerado cístico",
+        "aglomerado cistico"
+      ],
+      "replacement": "Cisto (s): Presença de aglomerado de microcístos de conteúdo anecóico, contornos regulares, localizado em:\n- @, medindo @ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Nódulo irregular",
+      "aliases": [
+        "nódulo irregular",
+        "nodulo irregular"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea\nNódulo (s): Presença de imagem hipoecogênica, contornos irregulares, limites bem definidos, com sombra acústica posterior, assim localizada:\n- @@@, às @@@ horas, distando @@@ cm do mamilo, medindo @@@ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Nódulo sólido-cístico",
+      "aliases": [
+        "nódulo sólido-cístico",
+        "nódulo sólido cístico",
+        "nodulo solido cistico"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea\nNódulo (s): Presença de imagem sólida cística ovalada, circunscrita, heterogênea, orientação paralela à pele, sem fenômenos acústicos posteriores, localizada:\n- @@@, às @@@ horas, distando @@@ cm do mamilo, medindo @@@ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Lesão não nodular",
+      "aliases": [
+        "lesão não nodular",
+        "lesao nao nodular"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea\nNódulo (s): Presença de imagem não nodular, hipoecogênica, não circunscrita, heterogênea, orientação paralela à pele, sem fenômenos acústicos posteriores, localizada:\n- @@@, às @@@ horas, distando @@@ cm do mamilo, medindo @@@ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "BI-RADS 1",
+      "aliases": [
+        "BI-RADS 1",
+        "birads 1",
+        "bi rads 1"
+      ],
+      "replacement": "- Achados ultrassonográficos negativos. (BI-RADS 1).\n\nSugere- se controle ultrassonográfico anual ou bianual, a critério clínico."
+    },
+    {
+      "examContextId": "mama",
+      "label": "BI-RADS 2",
+      "aliases": [
+        "BI-RADS 2",
+        "birads 2",
+        "bi rads 2"
+      ],
+      "replacement": "- Achados ultrassonográficos benignos. (BI-RADS 2).\n\nSugere- se controle ultrassonográfico anual ou bianual, a critério clínico."
+    },
+    {
+      "examContextId": "mama",
+      "label": "BI-RADS 3",
+      "aliases": [
+        "BI-RADS 3",
+        "birads 3",
+        "bi rads 3"
+      ],
+      "replacement": "- Achados ultrassonográficos provavelmente benignos. (BI-RADS 3).\n\nSugere- se controle ultrassonográfico semestral, a critério clínico."
+    },
+    {
+      "examContextId": "mama",
+      "label": "BI-RADS 4-A",
+      "aliases": [
+        "BI-RADS 4-A",
+        "BI-RADS 4A",
+        "birads 4 a",
+        "birads 4a",
+        "bi rads 4 a"
+      ],
+      "replacement": "- BI-RADS US 4-A.\nObs.: Recomenda-se à critério clínico prosseguir investigação histológica do nódulo da mama direita."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Mioma",
+      "aliases": [
+        "Mioma"
+      ],
+      "replacement": "Miométrio: Heterogêneo pela presença de nódulos miomatosos, sendo:\n- Intramural, localizado na parede corporal @, medindo @ cm, FIGO"
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Corpo lúteo",
+      "aliases": [
+        "Corpo lúteo"
+      ],
+      "replacement": "Textura: Mista, imagem arredondada, heterogênea com fluxo de vascularização periférica, medindo @ cm, podendo corresponder á corpo lúteo."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Pólipo endometrial/Pólipo endocervical",
+      "aliases": [
+        "Pólipo endometrial/Pólipo endocervical",
+        "pólipo endometrial",
+        "polipo endometrial",
+        "pólipo endocervical",
+        "polipo endocervical"
+      ],
+      "replacement": "Colo Uterino: Cavidade endocervical ocupada por imagem hiperecogênica, arredondada, medindo @ cm, podendo corresponder a pólipo endocervical.\n\nEndométrio: Regular, com @97@ mm de espessura. Cavidade endometrial ocupada por imagem hiperecogênica, arredondada, medindo @@@ cm, podendo corresponder a pólipo endometrial."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Folículo",
+      "aliases": [
+        "Folículo"
+      ],
+      "replacement": "Textura: Mista, apresentando em seu interior imagem anecóide, compatível com folículo, medindo @@@ cm."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Cisto unilocular",
+      "aliases": [
+        "Cisto unilocular"
+      ],
+      "replacement": "Textura: Mista, presença de imagem cística unilocular de conteúdo anecóide em seu interior, medindo @ cm."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Adenomiose",
+      "aliases": [
+        "Adenomiose"
+      ],
+      "replacement": "Miométrio: Heterogêneo difusamente, com ilhas e estrias hiperecogênicas, achados sugestivos de adenomiose."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "DIU",
+      "aliases": [
+        "DIU"
+      ],
+      "replacement": "- Presença de DIU bem posicionado, distando @ cm da serosa fúndica e acima do orifício interno do colo."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Hidrossalpinge",
+      "aliases": [
+        "Hidrossalpinge"
+      ],
+      "replacement": "Descrições Anexas:\n- Em topografia anexial direita, observa-se imagem cística, anecóica e alongada, medindo 2,3 x 1,4 cm, podendo corresponder a hidrossalpinge"
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Ovários não visualizados",
+      "aliases": [
+        "Ovários não visualizados"
+      ],
+      "replacement": "Ovário direito: Não visualizado\n\nOvário esquerdo: Não visualizado"
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Cisto hemorrágico",
+      "aliases": [
+        "Cisto hemorrágico"
+      ],
+      "replacement": "Mista pela presença de imagem cística, contendo traves em seu interior, contornos regulares e limites precisos, sugestiva de cisto hemorrágico, medindo @@@ cm."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Endometrioma",
+      "aliases": [
+        "Endometrioma"
+      ],
+      "replacement": "Textura: Mista, Cisto unilocular, conteúdo em vidro fosco, sem fluxo ao Doppler colorido, medindo @@@ cm."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Teratoma",
+      "aliases": [
+        "Teratoma"
+      ],
+      "replacement": "Mista pela presença de imagem cística heterogênea contornos regulares, sem vascularização ao Doppler, sugestiva de cisto dermoide medindo @@@ cm"
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Ovários micropolicísticos",
+      "aliases": [
+        "Ovários micropolicísticos"
+      ],
+      "replacement": "Textura: Mista pela presença de múltiplos folículos na periferia."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Istmocele",
+      "aliases": [
+        "Istmocele"
+      ],
+      "replacement": "DEISCÊNCIA DE CICATRIZ DE HISTERORRAFIA (HÉRNIA DE SEGMENTO):\nMiométrio de textura heterogênea em região segmentar anterior, onde se observa área anecóica, bem delimitada, medindo @@@cm; correspondendo a deiscência de cicatriz de histerorrafia e sua porção anterior dista @@@ cm da serosa uterina (hérnia de segmento)."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Útero bicorno",
+      "aliases": [
+        "Útero bicorno"
+      ],
+      "replacement": "Observa-se a nítida separação em duas cavidades endometriais que se duplica até o colo uterino. Sugere- se a hipótese diagnóstica de útero bicorno."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Pólipo na vesícula",
+      "aliases": [
+        "Pólipo na vesícula"
+      ],
+      "replacement": "Descrição: Formação polipóide ecogênica aderida as paredes internas da vesícula biliar, medindo @@@ cm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Esteatose leve",
+      "aliases": [
+        "esteatose leve"
+      ],
+      "replacement": "Textura: A ecogenicidade está aumentada difusamente em grau leve"
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Esteatose moderada",
+      "aliases": [
+        "esteatose moderada",
+        "esteatose moderado"
+      ],
+      "replacement": "Textura: A ecogenicidade está aumentada difusamente em grau moderada"
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Esteatose acentuada",
+      "aliases": [
+        "esteatose acentuada",
+        "esteatose acentuado"
+      ],
+      "replacement": "Textura: A ecogenicidade está aumentada difusamente em grau acentuada"
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Cisto hepático",
+      "aliases": [
+        "Cisto hepático"
+      ],
+      "replacement": "Presença de cisto simples de conteúdo anecóico e contornos regulares, medindo @@@ cm, localizado no segmento @@@."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Hemangioma",
+      "aliases": [
+        "Hemangioma"
+      ],
+      "replacement": "Presença de nódulo sólido hiperecóico, com contornos regulares, localizado no segmento @@@, do lobo hepático @@@, medindo @@@ cm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Calculo no rim",
+      "aliases": [
+        "calculo no rim",
+        "cálculo no rim",
+        "cálculo renal"
+      ],
+      "replacement": "Descricões: Presença de cálculo ecogênico, com sombra acústica posterior, medindo @@@ cm, localizado no grupo calicinal @@@."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Cisto renal",
+      "aliases": [
+        "Cisto renal"
+      ],
+      "replacement": "Cisto simples de conteúdo anécoico e margens regulares, localizado no @@@, medindo @@@ cm"
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Angiomiolipoma",
+      "aliases": [
+        "Angiomiolipoma"
+      ],
+      "replacement": "Formação hiperecóica em projeção cortical, sem sombra acústica posterior, medindo @@@ cm, sugestivo de angiomiolipoma."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Calculo na vesicula",
+      "aliases": [
+        "calculo na vesicula",
+        "cálculo na vesícula",
+        "cálculo vesicular"
+      ],
+      "replacement": "Presença de imagem ecogênica com sombra acústica posterior, sugestiva de cálculo, medindo 0,5 cm."
+    }
+  ]
+}

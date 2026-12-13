@@ -1,0 +1,503 @@
+{
+  "doctorLogin": "marcelop",
+  "source": "frases dr marcelo gonzaga.docx",
+  "commands": [
+    {
+      "examContextId": "tireoide",
+      "label": "Nódulo texto padrão",
+      "aliases": [
+        "Nódulo texto padrão",
+        "Nódulo sólido",
+        "Imagem nodular sólida"
+      ],
+      "replacement": "Observa-se no @, uma imagem nodular sólida hipoecogênica, textura heterogênea, contendo fino halo anecóico periférico, contornos regulares, limites bem definidos, discreto reforço acústico posterior, medindo @ cm. "
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Lesão sólido-cística",
+      "aliases": [
+        "Lesão sólido-cística",
+        "Nódulo misto",
+        "Imagem nodular mista"
+      ],
+      "replacement": "Observa-se no @, uma lesão sólido-cística, textura heterogênea, contendo fino halo anecóico periférico, contornos regulares, limites bem definidos, discreto reforço acústico posterior, medindo @ cm."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Nódulo espongiforme",
+      "aliases": [
+        "Nódulo espongiforme",
+        "Imagem com aspecto espongiforme"
+      ],
+      "replacement": "Observa-se no @, uma imagem nodular sólida hipoecogênica, aspecto espongiforme, textura heterogênea , contendo fino halo anecóico periférico, contornos regulares, limites bem definidos, discreto reforço acústico posterior, medindo @ cm."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Cisto plural",
+      "aliases": [
+        "Cisto plural",
+        "Cisto coloide plural",
+        "Imagem cística plural"
+      ],
+      "replacement": "Observa-se imagens anecóicas, contornos regulares, limites bem definidos, sendo:\n- @@, medindo @@ cm."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Cisto",
+      "aliases": [
+        "Cisto",
+        "Cisto coloide",
+        "Imagem cística"
+      ],
+      "replacement": "Observa-se uma imagem anecóica, contornos regulares, limites bem definidos, medindo @ cm."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Doppler com aumento do Fluxo",
+      "aliases": [
+        "Doppler com aumento do Fluxo",
+        "Fluxo aumentado"
+      ],
+      "replacement": "Doppler de tireóide evidência aumento do fluxo em parênquima com IR dentro do limites da normalidade"
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Chammas 4",
+      "aliases": [
+        "Chammas 4",
+        "Chamas 4",
+        "Vascularização tipo 4"
+      ],
+      "replacement": ", ao efeito Doppler observa-se predomínio da vascularização central sobre a periférica (Tipo IV de Chammas)."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Chammas 3",
+      "aliases": [
+        "Chammas 3",
+        "Chamas 3",
+        "Vascularização tipo 3"
+      ],
+      "replacement": ", ao efeito Doppler observa-se predomínio da vascularização periférica sobre a central (Tipo III de Chammas)."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Chammas 2",
+      "aliases": [
+        "Chammas 2",
+        "Chamas 2",
+        "Vascularização tipo 2"
+      ],
+      "replacement": ", ao efeito Doppler observa-se vascularização periférica (tipo II de Chammas)"
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Chammas 1",
+      "aliases": [
+        "Chammas 1",
+        "Chamas 1",
+        "Vascularização tipo 1",
+        "sem vascularização",
+        "Vascularização ausente"
+      ],
+      "replacement": ", avascularizada ao efeito Doppler (Tipo I de Chammas)."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Cisto",
+      "aliases": [
+        "Cisto",
+        "Cisto simples",
+        "Imagem cística"
+      ],
+      "replacement": "Observa-se no @, uma imagem anecóica, contornos regulares, limites bem definidos, superfície interna lisa, sem septos e/ou vegetações, reforço acústico posterior, medindo @ cm. "
+    },
+    {
+      "examContextId": "mama",
+      "label": "Cistos plural",
+      "aliases": [
+        "Cistos plural",
+        "Cistos simples plural",
+        "Imagens císticas"
+      ],
+      "replacement": "Observa-se imagens anecóicas, contornos regulares, limites bem definidos,  superfícies internas lisas, sem septos e/ou vegetações, reforço acústico posterior, sendo:\n- @@, medindo @@ cm.\n- @@, medindo @@ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Nódulo",
+      "aliases": [
+        "Nódulo",
+        "Nódulo sólido",
+        "Nódulo texto padrão"
+      ],
+      "replacement": "Observa-se às @ horas, uma imagem nodular solida, hipoecogênica, textura heterogênea, circunscrita e ovalada, contendo fino halo anecóico periférico, contornos regulares, limites bem definidos, avascularizada ao efeito Doppler, reforço acústico posterior, distando +/- @ cm do mamilo, medindo @ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Nódulos plural",
+      "aliases": [
+        "Nódulos plural",
+        "Nódulos sólidos plural",
+        "Nódulos texto padrão"
+      ],
+      "replacement": "Observa-se imagens nodulares solidas hipoecogênicas, textura heterogênea, contendo fino halo anecóico periférico, circunscritas e ovaladas, avascularizadas ao efeito Doppler, contornos regulares, limites bem definidos, reforço acústico posterior, sendo:\n- @@, medindo @@ cm.\n- @@, medindo @@ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Nódulo irregular",
+      "aliases": [
+        "Nódulo irregular",
+        "Nódulo sólido irregular",
+        "Nódulo alterado",
+        "Nódulo suspeito"
+      ],
+      "replacement": "Observa-se às @ horas, uma imagem nodular solida, hipoecogênica, textura heterogênea, contornos irregulares, bordos ecogênicos, espessados, limites mal definidos, vascularizada ao efeito Doppler, atenuação acústica posterior, distando +/- @ cm do mamilo, medindo @ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Área de densidade assimétrica",
+      "aliases": [
+        "Área de densidade assimétrica",
+        "Assimetria focal"
+      ],
+      "replacement": "Observa-se às @ horas, uma área de densidade assimétrica, textura heterogênea, avascularizada ao efeito Doppler, contornos regulares, limites bem ou mal definidos, atenuação acústica posterior, distando +/- @ cm do mamilo, medindo @ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Tecido mamário",
+      "aliases": [
+        "Tecido mamário",
+        "Tecido mamário ectópico"
+      ],
+      "replacement": "Axila @: Observa-se em região axilar, imagem heterogênea, medindo @ cm, compativel com tecido mamário ectópico."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Linfonodo",
+      "aliases": [
+        "Linfonodo",
+        "Linfonodo intra-mamário"
+      ],
+      "replacement": "Observa-se às @ horas, uma imagem nodular sólida hipoecogênica, área central ecogênica, vaso nutridor marginal, contornos regulares, limites bem definidos, sem artefato acústico posterior, distando +/- @ cm do mamilo, medindo @ cm, podendo corresponder a linfonodo intra-mamário."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Ectasia ductal",
+      "aliases": [
+        "Ectasia ductal",
+        "Ducto dilatado"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea observando- se dilatação dos ductos retro-areolares,."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Folículo",
+      "aliases": [
+        "Folículo",
+        "Imagem com aspecto folicular"
+      ],
+      "replacement": "Textura: Mista, observando-se imagem anecóica com aspecto folicular, medindo @ cm."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Ovário com aspecto micropolicistico",
+      "aliases": [
+        "Ovário com aspecto micropolicistico"
+      ],
+      "replacement": "Textura: Mista, observando˗se múltiplos folículos periféricos com aspecto micropolicístico."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Cisto no ovário",
+      "aliases": [
+        "Cisto no ovário",
+        "Cisto simples no ovário"
+      ],
+      "replacement": "Textura: Mista, observando-se uma imagem anecóica, contornos regulares, limites bem definidas, Avascularizada ao efeito Doppler, superfície interna lisa sem septos ou vegetações, reforço acústico posterior, com aspecto folicular, medindo @ m."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Mioma",
+      "aliases": [
+        "Mioma",
+        "Mioma uterino"
+      ],
+      "replacement": "Miométrio: Heterogêneo, observando˗se em parede @@@, nódulo sólido hipoecogênico, contornos regulares, medindo @@@ cm."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Miomas",
+      "aliases": [
+        "Miomas",
+        "Mioma uterinos"
+      ],
+      "replacement": "Miométrio: Heterogêneo, observa˗se nódulos sólidos hipoecogênicos, contornos regulares, sendo:\n- Um em parede @, medindo @ cm.\n- Um em parede @, medindo @ cm.\n- Um em parede @, medindo @ cm."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Adenomiose",
+      "aliases": [
+        "Adenomiose"
+      ],
+      "replacement": "Miométrio: Heterogêneo com assimetria de parede, contendo áreas anecóicas de permeio em parede @, com fluxo ao efeito Doppler, sugestiva de adenomiose."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Pólipo",
+      "aliases": [
+        "Pólipo",
+        "Pólipo no endométrio",
+        "Pólipo endometrial"
+      ],
+      "replacement": ", contendo imagem ecogênica, contornos regulares, sugestiva de pólipo endometrial, medindo @ mm."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Hidrossalpinge",
+      "aliases": [
+        "Hidrossalpinge"
+      ],
+      "replacement": "Descrições: Observa se em região anexial direita, medialmente posicionada em relação ao ovário, uma imagem anecóica, alongada com aspecto fusiforme, Avascularizada ao efeito Doppler, superfície interna lisa, medindo cm, sugerindo hidrossalpinge."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "DIU",
+      "aliases": [
+        "DIU",
+        "DIU em posição normal",
+        "DIU bem posicionado"
+      ],
+      "replacement": "Observa-se DIU em cavidade endometrial, distando 3,8 mm do seu fundo situado acima do orifício interno do colo."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Cisto hemorrágico",
+      "aliases": [
+        "Cisto hemorrágico",
+        "Cisto de sangue"
+      ],
+      "replacement": "Textura: Mista, observando-se uma imagem anecóica, contendo ecos em seu interior, contornos regulares, limites bem definidas, avascularizada ao efeito Doppler, superfície interna lisa sem septos ou vegetações, reforço acústico posterior, medindo cm, compatível com cisto de conteúdo hemático "
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Líquido na cavidade",
+      "aliases": [
+        "Líquido na cavidade",
+        "Pequena quantidade de líquido"
+      ],
+      "replacement": "Observa se pequena quantidade de líquido livre, com fino debris em cavidade medindo @ cm."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Cisto no colo",
+      "aliases": [
+        "Cisto no colo",
+        "Cisto endocervical"
+      ],
+      "replacement": "Colo uterino: Observa-se em região cervical imagem anecóica  contornos regulares, medindo @ cm. Compatível com cisto endocervical."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Mucométrio",
+      "aliases": [
+        "Mucométrio",
+        "Discreto mucométrio"
+      ],
+      "replacement": "Observando-se imagem anecóico com aspecto laminar, compatível com discreto mucométrio."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Varizes pélvicas",
+      "aliases": [
+        "Varizes pélvicas",
+        "Discretas varizes"
+      ],
+      "replacement": "Observa-se em região anexial dilatação dos vasos para-uterinos com fluxo ao efeito Doppler, sugerindo varizes pélvicas "
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Corpo lúteo",
+      "aliases": [
+        "Corpo lúteo",
+        "Imagem sugestiva de corpo lúteo"
+      ],
+      "replacement": "Mista, observando-se imagem anecóica contendo finos ecos em seu interior e aspecto de corpo lúteo, medindo @ cm."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Histerectomia",
+      "aliases": [
+        "Histerectomia",
+        "Ausência do útero",
+        "Ausência ecográfica do útero"
+      ],
+      "replacement": "Útero: Ausência ecográfica."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Ovário não visualizado",
+      "aliases": [
+        "Ovário não visualizado"
+      ],
+      "replacement": "Ovário Direito: Não visualizado."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Colecistectomia prévia",
+      "aliases": [
+        "Colecistectomia prévia",
+        "Ausência ecográfica da vesícula biliar"
+      ],
+      "replacement": "Vesíocula:Ausência ecográfica da vesícula biliar. "
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Esteatose hepática",
+      "aliases": [
+        "Esteatose hepática",
+        "Gordura no fígado"
+      ],
+      "replacement": "Textura:Hiperecogênica",
+      "notes": [
+        "Replacement original do DOCX preservado. O alias genérico Esteatose foi omitido conforme o pedido."
+      ]
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Esteatose leve",
+      "aliases": [
+        "esteatose leve"
+      ],
+      "replacement": "Textura: A ecogenicidade está aumentada difusamente em grau leve",
+      "notes": [
+        "Replacement fornecido no pedido complementar."
+      ]
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Esteatose moderada",
+      "aliases": [
+        "esteatose moderada",
+        "esteatose moderado"
+      ],
+      "replacement": "Textura: A ecogenicidade está aumentada difusamente em grau moderada",
+      "notes": [
+        "Replacement fornecido no pedido complementar."
+      ]
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Esteatose acentuada",
+      "aliases": [
+        "esteatose acentuada",
+        "esteatose acentuado"
+      ],
+      "replacement": "Textura: A ecogenicidade está aumentada difusamente em grau acentuada",
+      "notes": [
+        "Replacement fornecido no pedido complementar."
+      ]
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Pólipo na vesícula",
+      "aliases": [
+        "Pólipo na vesícula",
+        "Pólipo em vesícula biliar"
+      ],
+      "replacement": "Conteúdo: Anecóico, observando-se imagem sólida ecogênica, contornos regulares, sem artefato acústico posterior, medindo @@@ cm, compatível com pólipo."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Ateromatose da aorta abdominal",
+      "aliases": [
+        "Ateromatose da aorta abdominal",
+        "Ateroma de aorta",
+        "Ateromatose da aorta"
+      ],
+      "replacement": "Trajeto e calibre habituais, diâmetro @ cm, observando-se algumas placas de ateroma. "
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Hemangioma",
+      "aliases": [
+        "Hemangioma",
+        "Hemangioma no fígado",
+        "Imagem ecogênica no fígado"
+      ],
+      "replacement": "Descrição: Observa-se no lobo , imagem sólida ecogênica, contornos regulares, limites bem definidos, medindo @ cm, sugerindo hemangioma. "
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Hemangiomas plural",
+      "aliases": [
+        "Hemangiomas plural",
+        "Hemangioma no fígado plural",
+        "Imagens ecogênicas no fígado plural"
+      ],
+      "replacement": "Descrição:  Observa-se imagens sólidas ecogênicas, contornos regulares, limites bem definidos, sugerindo hemangiomas, sendo:"
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Cisto hepático",
+      "aliases": [
+        "Cisto hepático",
+        "Cisto no fígado"
+      ],
+      "replacement": "Observa-se no lobo @, segmento @ imagem anecóica, contornos regulares, limites bem definidos, medindo @ cm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Cistos hepático plural",
+      "aliases": [
+        "Cistos hepático plural",
+        "Cistos no fígado plural"
+      ],
+      "replacement": "Observa-se imagens anecóicas, contornos regulares, limites bem definidos, sendo:"
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Nódulo no rim",
+      "aliases": [
+        "Nódulo no rim",
+        "Angiomiolipoma"
+      ],
+      "replacement": "Observa-se imagem nodular sólida ecogênica, contornos regulares, limites bem definidos, sem artefato acústico posterior, medindo @ cm, podendo corresponder a angíomíolipoma."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Cálculo no rim",
+      "aliases": [
+        "Cálculo no rim",
+        "Cálculo renal"
+      ],
+      "replacement": "Observa-se uma imagem solida hiperecogênica, contornos regulares, limites bem definidos, medindo cm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Cisto no rim",
+      "aliases": [
+        "Cisto no rim",
+        "Cisto renal"
+      ],
+      "replacement": "Observa-se uma imagem anecóica com contornos regulares, limites bem definidos, medindo @ cm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Pedra na vesícula",
+      "aliases": [
+        "Pedra na vesícula",
+        "Cálculo biliar",
+        "Cálculo na vesícula"
+      ],
+      "replacement": "Conteúdo: Anecóico, observando-se imagem sólida hiperecogênica, contornos regulares limites bem definidos, sombra acústica posterior, medindo @@@ cm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Pedra no rim",
+      "aliases": [
+        "Pedra no rim"
+      ],
+      "replacement": "Descrições: Observa-se no polo superior, uma imagem sólida ecogênica, contornos regulares, limites bem definidos, medindo  cm."
+    }
+  ]
+}

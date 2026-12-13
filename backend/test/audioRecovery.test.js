@@ -134,7 +134,7 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
     const result = await page.evaluate(async () => {
       EdenVoice.getPatientContext = () => ({ patientName: 'João Silva', examName: 'Mama' });
       const id = await save({ status: 'transcribed', exam: { name: 'Mama' }, pipelineVersion: 1,
-        transcription: { originalText: 'Siliconeoma, ok. Não tem nódulo sólido.', processedText: 'texto antigo' } });
+        transcription: { originalText: 'Siliconeoma, ok. Não tem nódulo irregular.', processedText: 'texto antigo' } });
       const row = await EdenVoice.RecordingProcessor.processRecording(id);
       EdenVoice.Monitoring.renderRecordings(document.querySelector('#history'), [row], { onRetry() {}, onDelete() {}, onBack() {} });
       return { status: row.status, commands: row.commands.map(c => c.id), calls, insertions, version: row.pipelineVersion,
@@ -142,8 +142,8 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
     });
     assert.equal(result.status, 'success'); assert.equal(result.version, 5);
     assert.deepEqual(result.commands, ['mama-siliconoma']); assert.equal(result.calls, 0); assert.equal(result.insertions, 1);
-    assert.equal(result.original, 'Siliconeoma, ok. Não tem nódulo sólido.');
-    for (const text of ['medical_command', 'negated_medical_command', 'mama-siliconoma', 'mama-nodulo-solido', 'Negado: sim', 'Protegido: sim']) assert.ok(result.history.includes(text), text);
+    assert.equal(result.original, 'Siliconeoma, ok. Não tem nódulo irregular.');
+    for (const text of ['medical_command', 'negated_medical_command', 'mama-siliconoma', 'mama-nodulo-irregular', 'Negado: sim', 'Protegido: sim']) assert.ok(result.history.includes(text), text);
   });
   await t.test('conversa isolada preservada no histórico sem inserção', async () => {
     await prepare();

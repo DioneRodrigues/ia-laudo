@@ -15,7 +15,9 @@ for (const [examName, text, expected] of [
   ['US XYZ 123', 'Cisto simples', []],
   [undefined, 'Cisto simples', []],
   ['Mama e Tireoide', 'Cisto simples', []],
-  ['Mama', 'Nódulo sólido. Siliconoma.', ['mama-nodulo-solido', 'mama-siliconoma']],
+  ['Mama', 'Nódulo irregular. Siliconoma.', ['mama-nodulo-irregular', 'mama-siliconoma']],
+  // Frase retirada do catálogo de Mama: falada sozinha, não expande mais.
+  ['Mama', 'Nódulo sólido. Siliconoma.', ['mama-siliconoma']],
 ]) test(`isolamento: ${examName} / ${text}`, () => {
   const details = {};
   const result = processMedicalCommands(text, details, silent, { examName });

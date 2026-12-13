@@ -23,7 +23,7 @@ for (const [text, id] of [
 });
 for (const prefix of ['Não tem', 'nao apresenta', 'Não há', 'Ausência de', 'Sem', 'Não, não tem']) {
   test(`negação: ${prefix}`, () => {
-    const text = `${prefix} nódulo sólido.`;
+    const text = `${prefix} nódulo irregular.`;
     const result = run(text);
     assert.equal(detectMedicalCommands(text, mama).commands[0].negated, true);
     assert.equal(result.filteredText, '');
@@ -60,9 +60,10 @@ test('contexto restringe proteção; nome de exame prevalece sobre ID divergente
   assert.equal(detectMedicalCommands('Siliconoma.', { examName: 'Abdome', examContext: 'mama' }).count, 0);
 });
 test('unicode decomposto, repetições, alias mais longo e limites de palavra', () => {
-  const text = 'Nódulo sólido-cístico. Nódulo sólido. Siliconomas.'.normalize('NFD');
+  const text = 'Nódulo sólido-cístico. Ectasia ductal bilateral. Siliconomas.'.normalize('NFD');
   const candidates = detectMedicalCommands(text, mama).commands;
-  assert.deepEqual(candidates.map(c => c.id), ['mama-nodulo-solido-cistico', 'mama-nodulo-solido']);
+  assert.deepEqual(candidates.map(c => c.id), ['mama-nodulo-solido-cistico', 'mama-ectasia-ductal']);
+  assert.equal(candidates[1].detectedText, 'Ectasia ductal bilateral');
   for (const c of candidates) assert.equal(c.detectedText, text.slice(c.start, c.end));
   assert.equal(detectMedicalCommands('Siliconoma. Siliconoma.', mama).count, 2);
 });
@@ -72,9 +73,9 @@ test('negação distante ou em outra frase não bloqueia', () => {
   }
 });
 test('frase mista nunca expande candidato negado', () => {
-  const result = run('Cisto simples, mas não tem nódulo sólido.');
+  const result = run('Cisto simples, mas não tem nódulo irregular.');
   assert.deepEqual(result.details.commands.map(c => c.id), ['mama-cisto-simples']);
-  assert.ok(result.output.includes('não tem nódulo sólido'));
+  assert.ok(result.output.includes('não tem nódulo irregular'));
 });
 test('exemplo completo: conversa excluída e três comandos preservados', () => {
   const result = run('Cara, eu tô aqui vendo a gravação da última... Pô, Lula... E, siliconeoma, cisto simples, mama esquerda sem alterações, mama direita também. Diagnóstico BI-RADS 1.');

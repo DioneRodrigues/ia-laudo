@@ -1,0 +1,307 @@
+{
+  "doctorLogin": "sungb",
+  "source": "FRASES DR sung hon BAE.docx",
+  "commands": [
+    {
+      "examContextId": "abdome",
+      "label": "Vesicula biliar não visualizada",
+      "aliases": [
+        "Vesicula biliar não visualizada"
+      ],
+      "replacement": "Vesícula biliar: Ausente"
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Imagem sugestiva de pólipo na vesicula",
+      "aliases": [
+        "Imagem sugestiva de pólipo na vesicula"
+      ],
+      "replacement": "Descrição: Presença de imagem sugestiva de pólipo, medindo @ mm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Na vesicula imagem compatível com cálculo",
+      "aliases": [
+        "Na vesicula imagem compatível com cálculo"
+      ],
+      "replacement": "Vesícula biliar: Parede: Normal    Litíase: Presente   Conteúdo: Anecóico\nLitíase: Presença de imagem compatível com cálculo, medindo @ mm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Na vesicula imagens compatíveis com cálculos o maior visualizado medindo",
+      "aliases": [
+        "Na vesicula imagens compatíveis com cálculos o maior visualizado medindo"
+      ],
+      "replacement": "Vesícula biliar: Parede: Normal    Litíase: Presente   Conteúdo: Anecóico\nLitíase: Presença de imagens compatíveis com cálculos, maior medindo @ mm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Imagem sugestiva de cálculo no rim",
+      "aliases": [
+        "Imagem sugestiva de cálculo no rim"
+      ],
+      "replacement": "Descrição: Presença de imagem sugestiva de cálculo, medindo @ mm, no um terço @.",
+      "notes": [
+        "Placeholder removido do alias: Imagem sugestiva de cálculo no rim @ → Imagem sugestiva de cálculo no rim"
+      ]
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Imagens compatíveis com cálculos, as maiores medindo",
+      "aliases": [
+        "Imagens compatíveis com cálculos, as maiores medindo"
+      ],
+      "replacement": "Descrição: Presença de imagens compatíveis com cálculos, as maiores medindo: \n˗ @ mm, no um terço @\n˗ @ mm, no um terço @"
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Aorta de calibre normal contendo calcificações",
+      "aliases": [
+        "Aorta de calibre normal contendo calcificações"
+      ],
+      "replacement": "Artéria aorta: Na porção visualizada de calibre normal contendo calcificações parietais.\nVeia cava: Na porção visualizada apresenta de calibre normal."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Fígado em grau discreto",
+      "aliases": [
+        "Fígado em grau discreto",
+        "Fígado em grau moderado",
+        "Fígado em grau acentuado"
+      ],
+      "replacement": "Textura: A ecogenicidade está aumentada difusamente em grau @"
+    },
+    {
+      "examContextId": "abdome",
+      "label": "imagem nodular hiperecóica, medindo",
+      "aliases": [
+        "imagem nodular hiperecóica, medindo"
+      ],
+      "replacement": "Descrição: Presença de imagem nodular hiperecóica, sugestiva de angiomiolipoma, medindo @ mm, no um terço @."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Rim esquerdo não visualizado",
+      "aliases": [
+        "Rim esquerdo não visualizado",
+        "rim direito não visualizado"
+      ],
+      "replacement": "Rim @: Ausente."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Difusamente heterogênea em grau discreto/moderado/acentuado",
+      "aliases": [
+        "Difusamente heterogênea em grau discreto/moderado/acentuado",
+        "Difusamente heterogênea em grau discreto",
+        "Difusamente heterogênea em grau moderado",
+        "Difusamente heterogênea em grau acentuado"
+      ],
+      "replacement": "Ecotextura: Difusamente heterogênea em grau @.",
+      "notes": [
+        "Código abreviado com barras expandido em três aliases faláveis."
+      ]
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "imagem nodular sólida, isoecoica, heterogênea, sem calcificações",
+      "aliases": [
+        "imagem nodular sólida, isoecoica, heterogênea, sem calcificações"
+      ],
+      "replacement": "Nódulo (s): Presença de imagem nodular sólida, isoecoica, heterogênea, sem microcalcificações, contornos regulares (TIRADS 3) medindo:\n- @ x @ mm, no um terço @ (vascularização @)."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "imagens nodulares sólidas, isoecoicas, heterogêneas, sem calcificações TIRADS 3",
+      "aliases": [
+        "imagens nodulares sólidas, isoecoicas, heterogêneas, sem calcificações TIRADS 3"
+      ],
+      "replacement": "Nódulo(s): Presença de imagens nodulares sólidas, isoecóicas, heterogêneas, sem microcalcificações, contornos regulares (TIRADS 3), medindo:\n- @ x @ mm, no um terço @ (vascularização @).\n- @ x @ mm, no um terço @ (vascularização @)."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "imagem nodular sólida, hipoecoica, heterogênea, sem calcificações",
+      "aliases": [
+        "imagem nodular sólida, hipoecoica, heterogênea, sem calcificações"
+      ],
+      "replacement": "Nódulo(s): Presença de imagem nodular sólida, hipoecóica, heterogênea, sem microcalcificações, contornos regulares (TIRADS 4) medindo:\n- @ x @ mm, no um terço @ (vascularização @)."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "imagens nodulares sólidas, hipoecoicas, heterogêneas, sem calcificações",
+      "aliases": [
+        "imagens nodulares sólidas, hipoecoicas, heterogêneas, sem calcificações"
+      ],
+      "replacement": "Nódulo(s): Presença de imagem nodular sólida, hipoecóica, heterogênea, sem microcalcificações, contornos regulares (TIRADS 4) medindo:\n- @ x @ mm, no um terço @ (vascularização @).\n- @ x @ mm, no um terço @ (vascularização @)."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "imagem nodular sólida e cística, medindo",
+      "aliases": [
+        "imagem nodular sólida e cística, medindo"
+      ],
+      "replacement": "Nódulo (s): Presença de imagem nodular sólida e cística (TIRADS 2), medindo:\n- @ x @ mm, no um terço @."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "imagem anecoica, medindo",
+      "aliases": [
+        "imagem anecoica, medindo"
+      ],
+      "replacement": "Cisto(s): Presença de imagem anecóica, contornos regulares, medindo:\n- @ x @ mm, no um terço @."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "imagens anecoicas, as maiores medindo",
+      "aliases": [
+        "imagens anecoicas, as maiores medindo"
+      ],
+      "replacement": "Cisto(s): Presença de imagens anecóicas, contornos regulares, as maiores medindo:\n- @ x @ mm, no um terço @.\n- @ x @ mm, no um terço @."
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Aumento difuso das vascularizações",
+      "aliases": [
+        "Aumento difuso das vascularizações"
+      ],
+      "replacement": "Dopplermetria:\n\t\t\t\t\t\t\t\t\t\t\t\t\tO estudo dos vasos da tireóide ao efeito Doppler mostra aumento difuso das vascularizações com baixa resistência e baixo fluxo, dentro dos limites da normalidade e baixo risco para malignidade, sendo: "
+    },
+    {
+      "examContextId": "mama",
+      "label": "Imagens anecoicas, as maiores medindo",
+      "aliases": [
+        "Imagens anecoicas, as maiores medindo"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea\nCisto (s): Presença de imagens anecóicas, contornos regulares, a(s) maior(es) medindo:\n- @ x @ mm, às @ horas.\n- @ x @ mm, às @ horas."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Imagem anecoica, medindo",
+      "aliases": [
+        "Imagem anecoica, medindo"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea\nCisto (s): Presença de imagem anecóica, contornos regulares, medindo:\n- @ x @ mm, às @ horas."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Imagem nodular sólida, hipoecoica, heterogênea, medindo",
+      "aliases": [
+        "Imagem nodular sólida, hipoecoica, heterogênea, medindo"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea\nNódulo (s): Presença de imagem nodular sólida, hipoecoica, heterogênea, contornos regulares, medindo:\n- @ x @ mm, distando @ mm da pele e @ mm do mamilo, às @ horas."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Imagens nodulares sólidas, hipoecoicas, heterogêneas, medindo",
+      "aliases": [
+        "Imagens nodulares sólidas, hipoecoicas, heterogêneas, medindo"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea\nNódulo (s): Presença de imagens nodulares sólidas, hipoecoicas, heterogêneas, contornos regulares, medindo:\n- @ x @ x @ mm,, distando @ mm da pele e @ mm do mamilo, às @ horas.\n- @ x @ x @ mm, distando @ mm da pele e @ mm do mamilo, às @ horas."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Dilatação dos ductos na região retroareolar",
+      "aliases": [
+        "Dilatação dos ductos na região retroareolar"
+      ],
+      "replacement": "Descrições Anexas:\nObserva-se dilatação dos ductos retroareolares bilateralmente."
+    },
+    {
+      "examContextId": "mama",
+      "label": "imagem compatível com linfonodo intramamário, medindo",
+      "aliases": [
+        "imagem compatível com linfonodo intramamário, medindo"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea\nLinfonodo intramamário: Presença de imagem compatível com linfonodo intramamário, medindo:\n- @ mm, às @ horas. "
+    },
+    {
+      "examContextId": "mama",
+      "label": "Cisto oleoso",
+      "aliases": [
+        "Cisto oleoso",
+        "imagem anecoica na região subcutânea medindo"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea\nCisto Oleoso (s): Presença de imagem anecóica, contornos regulares, na região subcutânea, medindo:\n- @ mm, às @ horas."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Alteração da arquitetura e ecotextura mamária",
+      "aliases": [
+        "Alteração da arquitetura e ecotextura mamária"
+      ],
+      "replacement": "Tecido glandular: Alteração da arquitetura e ecotextura mamária devido à cirurgia prévia "
+    },
+    {
+      "examContextId": "mama",
+      "label": "Cisto espesso ou nódulo sólido medindo",
+      "aliases": [
+        "Cisto espesso ou nódulo sólido medindo"
+      ],
+      "replacement": "Tecido glandular: Textura Heterogênea\nCisto espesso ou nódulo sólido (s): Presença de imagem nodular hipoecóica, contornos regulares, medindo:\n- @ mm, distando @ mm da pele, às @ horas."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Miometrio heterogêneo pela área de ecotextura alterada medindo",
+      "aliases": [
+        "Miometrio heterogêneo pela área de ecotextura alterada medindo"
+      ],
+      "replacement": "Miométrio: Heterogêneo, pela presença de áreas de ecotextura alterada, medindo: \n- @ x @ mm, na parede @, @.\n- @ x @ mm, na parede @, @.\n- @ x @ mm, na parede @, @."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Pequena quantidade de líquido na cavidade uterina, medindo",
+      "aliases": [
+        "Pequena quantidade de líquido na cavidade uterina, medindo"
+      ],
+      "replacement": "Presença de pequena quantidade de líquido na cavidade uterina, medindo 2 mm de espessura."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "No colo uterino, imagem anecoica medindo",
+      "aliases": [
+        "No colo uterino, imagem anecoica medindo"
+      ],
+      "replacement": "Colo Uterino: Ecotextura preservada e presença de imagem anecóica, medindo @ mm."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "No colo uterino, imagens anecoicas a maior medindo",
+      "aliases": [
+        "No colo uterino, imagens anecoicas a maior medindo"
+      ],
+      "replacement": "Colo Uterino: Ecotextura preservada e presença de imagens anecóicas, a maior medindo @ mm."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "DIU em posição normal medindo",
+      "aliases": [
+        "DIU em posição normal medindo"
+      ],
+      "replacement": "Presença de DIU em posição normal, medindo @ mm do fundo."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Aumento das vascularizações nas regiões anexiais e nas paredes do útero",
+      "aliases": [
+        "Aumento das vascularizações nas regiões anexiais e nas paredes do útero"
+      ],
+      "replacement": "Descrições anexas:\nAumento das vascularizações nas regiões anexiais e nas paredes do útero"
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Aumento das vascularizações nas regiões anexiais",
+      "aliases": [
+        "Aumento das vascularizações nas regiões anexiais"
+      ],
+      "replacement": "Descrições anexas:\nAumento das vascularizações nas regiões anexiais."
+    },
+    {
+      "examContextId": "transvaginal",
+      "label": "Imagem anecóica na região anexial",
+      "aliases": [
+        "Imagem anecóica na região anexial"
+      ],
+      "replacement": "Imagem anecóica, tubular, na região anexial à @, medindo aproximadamente @ mm"
+    }
+  ]
+}

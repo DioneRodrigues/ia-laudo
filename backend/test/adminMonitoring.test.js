@@ -20,7 +20,7 @@ test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros',
     const path = new URL(route.request().url()).pathname;
     if (path === '/auth/me') return route.fulfill({ json: { success: true, data: { user: { name: 'Admin', role: 'ADMIN' } } } });
     if (path === '/admin/transcription-logs') return route.fulfill({ json: { success: true, data: { logs } } });
-    const file = { '/app/transcriptions': 'admin.html', '/admin/app.js': 'app.js', '/admin/transcriptionDetails.js': 'transcriptionDetails.js', '/admin/ai.js': 'ai.js', '/admin/commandCatalog.js': 'commandCatalog.generated.js', '/admin/audio.js': 'audio.js', '/admin/errorMessages.js': 'errorMessages.js', '/admin/styles.css': 'admin.css' }[path];
+    const file = { '/app/transcriptions': 'admin.html', '/admin/app.js': 'app.js', '/admin/ui.js': 'ui.js', '/admin/pages.js': 'pages.js', '/admin/bi.js': 'bi.js', '/admin/transcriptionDetails.js': 'transcriptionDetails.js', '/admin/ai.js': 'ai.js', '/admin/commandCatalog.js': 'commandCatalog.generated.js', '/admin/audio.js': 'audio.js', '/admin/errorMessages.js': 'errorMessages.js', '/admin/styles.css': 'admin.css' }[path];
     if (!file) return route.fulfill({ status: 404 });
     return route.fulfill({ contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html', body: await readFile(new URL(`../public/${file}`, import.meta.url)) });
   });

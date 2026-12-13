@@ -200,7 +200,7 @@ function buildApp(options = {}) { return realBuildApp({ classifyClinicalSegments
 
 test('endpoint IA preserva original, inclui negação sem expansão e persiste classificação', async (t) => {
   const uploadsDir = await mkdtemp(join(tmpdir(), 'eden-ai-'));
-  const original = 'Não tem nódulo sólido. Siliconoma, ok.';
+  const original = 'Não tem nódulo irregular. Siliconoma, ok.';
   let calls = 0, input, saved;
   const { createTranscriptionLogStore } = await import('../src/services/transcriptionLogStore.js');
   const base = createTranscriptionLogStore();
@@ -217,7 +217,7 @@ test('endpoint IA preserva original, inclui negação sem expansão e persiste c
   assert.equal(calls, 1); assert.equal(result.originalText, original); assert.equal(result.filteredText, original);
   assert.equal(result.clinicalFilter.mode, 'ai');
   assert.equal(result.medicalCommandCount, 1); assert.equal(result.medicalCommands[0].id, 'mama-siliconoma');
-  assert.ok(result.text.startsWith('Não tem nódulo sólido.'));
+  assert.ok(result.text.startsWith('Não tem nódulo irregular.'));
   assert.equal(result.filterDetails.segments[0].commandCandidates[0].execute, false);
   assert.equal(result.filterDetails.segments[1].reason, 'medical_command');
   assert.deepEqual(saved.clinicalFilter, result.clinicalFilter);

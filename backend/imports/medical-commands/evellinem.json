@@ -1,0 +1,217 @@
+{
+  "doctorLogin": "evellinem",
+  "source": "manual-whatsapp-2026-12-10",
+  "sourceDescription": "Dra Evelline - WhatsApp 10/12/2026",
+  "commands": [
+    {
+      "examContextId": "tireoide",
+      "label": "Nódulo isoecóico",
+      "aliases": [
+        "nódulo isoecóico"
+      ],
+      "replacement": "Presença de imagem nodular isoecóica, oval, circunscrito, sem microcalcificações, localizada:"
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Nódulo sólido-cístico",
+      "aliases": [
+        "nódulo sólido cístico"
+      ],
+      "replacement": "Presença de imagem nodular sólida-cística hipoecóica, apresentando limites precisos e contornos regulares, com foco ecogênicos sugestivo de colóide, localizada:"
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Nódulos sólidos-císticos",
+      "aliases": [
+        "nódulos sólidos císticos"
+      ],
+      "replacement": "Presença de imagens nodulares sólidas-císticas hipoecóicas, apresentando limites precisos e contornos regulares, com focos ecogênicos sugestivos de colóide, localizadas:"
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Nódulo hipo",
+      "aliases": [
+        "nódulo hipo",
+        "nódulo hipoecóico"
+      ],
+      "replacement": "Presença de imagem nodular sólida hipoecóica, oval/arredondada, circunscrita com microcalcificações, localizada:"
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Cistos colóides",
+      "aliases": [
+        "cistos colóides"
+      ],
+      "replacement": "Presença de formações císticas, contornos regulares, margens circunscritas, compatíveis com cistos colóides, assim localizadas:"
+    },
+    {
+      "examContextId": "tireoide",
+      "label": "Cisto colóide",
+      "aliases": [
+        "cisto colóide"
+      ],
+      "replacement": "Presença de formação cística, contornos regulares, margens circunscritas, compatível com cisto colóide, localizada:"
+    },
+    {
+      "examContextId": "mama",
+      "label": "Nódulo",
+      "aliases": [
+        "nódulo",
+        "nódulo mamário"
+      ],
+      "replacement": "Presença de imagem nodular sólida, hipoecóica, oval, margens circunscritas, assim localizada:\n- Às @ horas, medindo @ cm e distando +/- @ cm do mamilo."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Nódulos",
+      "aliases": [
+        "nódulos",
+        "nódulos mamários"
+      ],
+      "replacement": "Presença de imagens nodulares sólidas, hipoecóicas, ovais, margens circunscritas, contornos regulares, orientação paralela ao maior eixo da pele, assim localizadas:\n\n- N1: @ horas, medindo @ cm e +/- @ cm do mamilo.\n- N2 @ horas, medindo @ cm e +/- @ cm do mamilo."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Cistos simples",
+      "aliases": [
+        "cistos simples",
+        "cisto simples plural"
+      ],
+      "replacement": "Presença de formações císticas, contornos regulares, margens circunscritas, assim localizadas:\n- @ horas, medindo @ cm.\n- @ horas, medindo @ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Cisto simples",
+      "aliases": [
+        "cisto simples"
+      ],
+      "replacement": "Cisto (s): Presença de formação cística, contornos regulares, margens circunscritas, assim localizada:\n- @ horas, medindo @ cm."
+    },
+    {
+      "examContextId": "mama",
+      "label": "Cistos de conteúdo espesso ou nódulos sólidos",
+      "aliases": [
+        "cistos de conteúdo espesso",
+        "nódulos sólidos",
+        "cistos de conteúdo espesso ou nódulos sólidos",
+        "cisto mamário de conteúdo espesso plural"
+      ],
+      "replacement": "Presença de imagens nodulares, hipoecóicas, contornos regulares, podendo corresponder a cistos de conteúdo espesso/nódulos sólidos, assim localizados:"
+    },
+    {
+      "examContextId": "mama",
+      "label": "Cisto de conteúdo espesso ou nódulo sólido",
+      "aliases": [
+        "cisto de conteúdo espesso",
+        "nódulo sólido",
+        "cisto de conteúdo espesso ou nódulo sólido",
+        "cisto mamário de conteúdo espesso"
+      ],
+      "replacement": "Presença de imagem nodular, hipoecóica, ovais, margens circunscritas, podendo corresponder a cisto de conteúdo espesso/nódulo sólido, assim localizado:"
+    },
+    {
+      "examContextId": "mama",
+      "label": "Ectasias ductais",
+      "aliases": [
+        "ectasias ductais",
+        "ectasia ductal"
+      ],
+      "replacement": "Presença de ectasias ductais de conteúdo anecóico homogêneo em região retroareolar, medindo até @ cm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Cálculo biliar",
+      "aliases": [
+        "cálculo biliar",
+        "colecistolitíase",
+        "colecistolitíase múltipla"
+      ],
+      "replacement": "Descrição: Distendida, apresentando paredes finas e regulares, com conteúdo anecóico e numerosos cálculos ecogênicos com sombra acústica posterior, medindo até @@@ cm.\nHipótese diagnóstica:\n- Aspecto ecográfico sugestivo de colecistolitíase."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Pólipo na vesícula",
+      "aliases": [
+        "pólipo na vesícula",
+        "pólipo vesicular"
+      ],
+      "replacement": "Descrição: Formação polipóide ecogênica aderida as paredes internas da vesícula biliar, medindo aproximadamente @@@ cm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Cálculo na vesícula",
+      "aliases": [
+        "cálculo na vesícula",
+        "cálculo vesicular"
+      ],
+      "replacement": "Presença de cálculo ecogênico com sombra acústica posterior, medindo @@@ cm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Cálculos na vesícula",
+      "aliases": [
+        "cálculos na vesícula",
+        "cálculos vesiculares"
+      ],
+      "replacement": "Presença de cálculos ecogênicos, móveis com alterações do decúbito, medindo entre @@@ mm e @@@ mm.\n\nHipótese diagnóstica:\n- Colecistolitíase sem sinais de colecistite."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Esteatose",
+      "aliases": [
+        "esteatose",
+        "esteatose hepática",
+        "gordura no fígado"
+      ],
+      "replacement": "Textura: A ecogenicidade está aumentada difusamente.\n\nHipótese diagnóstica:\n- A ecogenicidade hepática está aumentada, por provável doença de depósito (Esteatose hepática?)"
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Hemangioma",
+      "aliases": [
+        "hemangioma",
+        "hemangioma hepático",
+        "nódulo hiperecogênico no fígado"
+      ],
+      "replacement": "Nódulo hiperecogênico no segmento @@, medindo @@ cm, sugestivo de hemangioma.\n\nHipótese diagnóstica:\n- Nódulo hiperecogênico no segmento , sugestivo de hemangioma. Recomenda-se a críterio clínico complementação com tomografia computadorizada de abdome com contraste devido a maior especificidade."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Cálculo no rim",
+      "aliases": [
+        "cálculo no rim",
+        "cálculo renal",
+        "pedra no rim"
+      ],
+      "replacement": "Observa-se cálculo ecogênico com/sem sombra acústica posterior, medindo @@ cm no grupo calicinal @@."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Cálculos no rim",
+      "aliases": [
+        "cálculos no rim",
+        "cálculos renais",
+        "dois cálculos no rim"
+      ],
+      "replacement": "Foram observados (dois) cálculos ecogênicos com/sem sombra acústica posterior, medindo @@@ cm nos grupos calicinais @@@.\nHipótese diagnóstica:\n- Presença de imagem hiperecogenica com/sem sombra acustica posterior, sugestiva de cálculo\n\nRecomenda-se a críterio clínico complementação com tomografia computadorizada de abdome sem contraste devido a maior especificidade.\n\nObs.: Ressalta-se a baixa sensibilidade do método para cálculos menores de 7 mm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Cisto renal",
+      "aliases": [
+        "cisto renal",
+        "cisto no rim"
+      ],
+      "replacement": "Cisto simples de conteúdo anécoico e margens regulares, localizado no @@@, medindo @@@ cm."
+    },
+    {
+      "examContextId": "abdome",
+      "label": "Angiomiolipoma",
+      "aliases": [
+        "angiomiolipoma",
+        "angiomiolipoma renal"
+      ],
+      "replacement": "Formação hiperecóica em projeção cortical, sem sombra acústica posterior, medindo @@@ cm, sugestivo de angiomiolipoma.\n\nHipótese diagnóstica:\n- Angiomiolipoma no rim direito/esquerdo."
+    }
+  ]
+}

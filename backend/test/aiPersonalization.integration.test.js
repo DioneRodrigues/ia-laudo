@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import { chromium } from 'playwright';
 import { buildApp } from '../src/app.js';
+import { audioConfig } from '../src/services/audioStorageService.js';
 import { hashPassword } from '../src/services/passwordService.js';
 import { createPromptTemplateService } from '../src/services/promptTemplateService.js';
 import { createDoctorAiProfileService } from '../src/services/doctorAiProfileService.js';
@@ -30,7 +31,7 @@ test('Fase 5: PostgreSQL, providers simulados, snapshots e admin Chrome', async 
   const classify = createClinicalSegmentClassifier({ env: { OPENAI_API_KEY: 'fake' }, createClient: () => ({ responses: { create: async request => {
     sentFilter.push(request); return { status: 'completed', output_text: JSON.stringify({ segments: JSON.parse(request.input).segments.map(s => ({ id: s.id, include: true, reason: 'report' })) }) };
   } } }) });
-  app = await buildApp({ logger: false, database: db, authRequired: true, medicalCommandSource: 'database', promptSource: 'database', doctorAiProfileEnabled: true,
+  app = await buildApp({ logger: false, audioStorageConfig: audioConfig({}), database: db, authRequired: true, medicalCommandSource: 'database', promptSource: 'database', doctorAiProfileEnabled: true,
     transcribeAudio, classifyClinicalSegments: classify, transcriptionLogStore: logs, clinicalFilterConfig: { ENABLE_AI_FILTER: true, TIMEOUT_MS: 1000 } });
   const request = (method, path, token, payload) => app.inject({ method, url: path, headers: token ? { authorization: `Bearer ${token}` } : {}, ...(payload ? { payload } : {}) });
   async function login(name) { const r = await request('POST', '/auth/login', null, { login: name, password }); assert.equal(r.statusCode, 200, r.body); return r.json().data.token; }
