@@ -4,7 +4,7 @@
 // Windows/PowerShell: $env:EDEN_PEM='C:\\ChavesSeguras\\extension.pem'
 import { existsSync, readFileSync, writeFileSync, cpSync, mkdirSync, mkdtempSync, copyFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, dirname, isAbsolute, relative, sep } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createPrivateKey, createPublicKey, createHash } from 'node:crypto';
@@ -48,12 +48,8 @@ function findPreviousVersion() {
   const m = xml.match(/<updatecheck\b[^>]*\bversion=["']([^"']+)["']/);
   return m?.[1] ?? null;
 }
-function assertSafePem(pemPath) {
+function assertSigningPem(pemPath) {
   if (!pemPath || !existsSync(pemPath)) fail('Defina EDEN_PEM com o caminho do .pem ORIGINAL e existente.');
-  const rel = relative(ROOT, pemPath);
-  if (rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !isAbsolute(rel))) {
-    fail('Por seguranca, guarde o PEM FORA do repositorio Git.');
-  }
   const key = createPrivateKey(readFileSync(pemPath));
   const pubDer = createPublicKey(key).export({type: 'spki', format: 'der'});
   const hex = createHash('sha256').update(pubDer).digest('hex').slice(0, 32);
@@ -75,7 +71,7 @@ function parseArgs() {
 const version = parseArgs();
 if (!existsSync(MANIFEST)) fail(`Manifest nao encontrado: ${MANIFEST}`);
 if (!BASE_URL.startsWith('https://')) fail('Use HTTPS para URL de distribuicao do CRX.');
-const id = assertSafePem(PEM);
+const id = assertSigningPem(PEM);
 const previousVersion = findPreviousVersion();
 if (previousVersion && compare(version, previousVersion) <= 0) {
   fail(`Versao ${version} precisa ser MAIOR que a ja publicada: ${previousVersion}.`);

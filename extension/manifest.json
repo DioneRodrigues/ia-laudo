@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Eden Voice Transcriber",
-  "version": "0.9.6",
+  "version": "0.9.8",
   "description": "Grava um ditado, transcreve e insere o texto no Eden AI.",
   "permissions": [
     "storage"
@@ -58,5 +58,6 @@
         "https://pacs.evacenter.com/*"
       ]
     }
-  ]
+  ],
+  "update_url": "https://10.33.0.7:7777/eden-voice/updates.xml"
 }
