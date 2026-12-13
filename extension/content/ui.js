@@ -10,10 +10,14 @@
     send: '<path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/>',
     trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>',
     check: '<path d="m5 12 4 4L19 6"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M9.9 5.2A10 10 0 0 1 12 5c6.4 0 10 7 10 7a18 18 0 0 1-3 3.8M6.2 6.3A17 17 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 5-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>',
     file: '<path d="M14 2H5v20h14V7l-5-5ZM14 2v6h5M8 12h8M8 16h6"/>',
   };
   const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.mic}</svg>`;
   const WAVE_BARS = 48;
+  // Onda decorativa da entrada: contorno de uma frase falada, em porcentagem da altura.
+  const BRAND_WAVE = [10, 18, 34, 58, 42, 74, 96, 66, 48, 80, 56, 30, 44, 22, 12, 28, 52, 70, 46, 60, 36, 20, 26, 12];
   EV.createUI = (handlers) => {
     const root = document.createElement('section');
     root.id = 'eden-voice-transcriber-root';
@@ -29,14 +33,25 @@
         </header>
         <p class="ev-offline" role="status" hidden>Sem conexão. Áudio será preservado localmente.</p>
         <section class="ev-auth-view">
-          <p class="ev-auth-status" role="status">Carregando Eden Voice...</p>
-          <p class="ev-auth-preserved" hidden>Seu áudio foi preservado. Entre novamente para continuar o processamento.</p>
-          <form class="ev-login-form" hidden autocomplete="off">
-            <label>Login<input class="ev-login" type="text" required maxlength="200" autocomplete="off"></label>
-            <label>Senha<input class="ev-password" type="password" required maxlength="1024" autocomplete="off"></label>
-            <button class="ev-primary ev-login-submit" type="submit">Entrar</button>
-          </form>
-          <button type="button" class="ev-secondary ev-auth-retry" hidden>Tentar conexão novamente</button>
+          <div class="ev-auth-brand">
+            <img class="ev-auth-logo" alt="Clínica da Mama" width="304" height="169">
+            <p class="ev-auth-tagline">Seu laudo, na sua voz.</p>
+            <div class="ev-auth-wave" aria-hidden="true">${BRAND_WAVE.map(height => `<i style="height:${height}%"></i>`).join('')}</div>
+          </div>
+          <div class="ev-auth-main">
+            <h2 class="ev-auth-title">Eden Voice</h2>
+            <p class="ev-auth-status" role="status">Carregando Eden Voice...</p>
+            <p class="ev-auth-preserved" hidden>Seu áudio foi preservado. Entre novamente para continuar o processamento.</p>
+            <form class="ev-login-form" hidden autocomplete="off">
+              <label>Login<input class="ev-login" type="text" required maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+              <div class="ev-password-field">
+                <label>Senha<input class="ev-password" type="password" required maxlength="1024" autocomplete="off"></label>
+                <button type="button" class="ev-password-toggle"></button>
+              </div>
+              <button class="ev-primary ev-login-submit" type="submit">Entrar</button>
+            </form>
+            <button type="button" class="ev-secondary ev-auth-retry" hidden>Tentar conexão novamente</button>
+          </div>
         </section>
         <div class="ev-clinical" hidden>
         <nav class="ev-tabs" role="tablist" aria-label="Seções do Eden Voice">
@@ -85,8 +100,10 @@
     const resetWave = () => { waveLevels = []; drawWave(); };
     resetWave();
     const logoURL = globalThis.chrome?.runtime?.getURL?.('assets/clinicadamama-logo.png');
-    if (logoURL) get('.ev-logo').src = logoURL;
-    else get('.ev-logo').hidden = true;
+    for (const logo of root.querySelectorAll('.ev-logo, .ev-auth-logo')) {
+      if (logoURL) logo.src = logoURL;
+      else logo.hidden = true;
+    }
     let authAllowed = false, authBusy = false;
     let editor, saved, closed = false, frame, activeView = 'dictation', reservedHeight = 380;
     const resize = new ResizeObserver(() => schedulePosition());
@@ -140,15 +157,27 @@
       else { cover(); get('.ev-close').focus({ preventScroll: true }); }
       position();
     };
+    const showPassword = (visible) => {
+      const toggle = get('.ev-password-toggle');
+      get('.ev-password').type = visible ? 'text' : 'password';
+      toggle.innerHTML = icon(visible ? 'eyeOff' : 'eye');
+      toggle.title = visible ? 'Ocultar senha' : 'Mostrar senha';
+      toggle.setAttribute('aria-label', toggle.title);
+    };
+    showPassword(false);
+    get('.ev-password-toggle').onclick = () => {
+      showPassword(get('.ev-password').type === 'password');
+      get('.ev-password').focus({ preventScroll: true });
+    };
     get('.ev-login-form').onsubmit = async event => {
       event.preventDefault();
       if (authBusy) return;
       authBusy = true;
-      const button = get('.ev-login-submit'); button.disabled = true; button.textContent = 'Entrando...';
+      const button = get('.ev-login-submit'); button.disabled = true; button.textContent = 'Entrando...'; button.setAttribute('aria-busy', 'true');
       const password = get('.ev-password').value;
-      get('.ev-password').value = '';
+      get('.ev-password').value = ''; showPassword(false);
       try { await handlers.login(get('.ev-login').value, password); }
-      finally { authBusy = false; button.disabled = false; button.textContent = 'Entrar'; get('.ev-password').value = ''; }
+      finally { authBusy = false; button.disabled = false; button.textContent = 'Entrar'; button.removeAttribute('aria-busy'); get('.ev-password').value = ''; }
     };
     get('.ev-auth-retry').onclick = () => handlers.validateSession();
     get('.ev-logout').onclick = () => handlers.logout();
@@ -176,6 +205,8 @@
       root,
       auth(snapshot, preserved = false) {
         authAllowed = ['authenticated', 'offline'].includes(snapshot.state) && EV.Auth.canUseDictation(snapshot.user);
+        root.classList.toggle('ev-signed-out', !authAllowed);
+        root.classList.toggle('ev-auth-loading', snapshot.state === 'initializing');
         get('.ev-auth-view').hidden = authAllowed;
         get('.ev-clinical').hidden = !authAllowed;
         get('.ev-account').hidden = !authAllowed;
@@ -194,7 +225,10 @@
         get('.ev-auth-retry').hidden = !['offline', 'error'].includes(snapshot.state);
         get('.ev-auth-preserved').hidden = !preserved || snapshot.state === 'initializing' || authAllowed;
         if (!authAllowed) {
-          get('.ev-password').value = '';
+          // O aviso de áudio preservado não pode empurrar o botão Entrar para fora da área visível.
+          reservedHeight = preserved ? 550 : 480;
+          if (saved && editor.style.minHeight !== `${reservedHeight}px`) editor.style.minHeight = `${reservedHeight}px`;
+          get('.ev-password').value = ''; showPassword(false);
           get('textarea').value = '';
           get('.ev-command-list').replaceChildren();
           get('.ev-history-content').replaceChildren();

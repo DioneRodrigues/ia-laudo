@@ -64,16 +64,49 @@
 #eden-voice-transcriber-root .ev-pending { flex-shrink: 0; justify-content: flex-start; padding: 7px 16px; background: var(--ev-amber-tint); color: var(--ev-amber); font-size: 13px; font-weight: 600; text-align: left; }
 #eden-voice-transcriber-root .ev-pending:hover { text-decoration: underline; }
 
-/* Entrada */
-#eden-voice-transcriber-root .ev-auth-view { flex: 1; overflow: auto; padding: 16px 24px 24px; }
-#eden-voice-transcriber-root .ev-auth-status { font-size: 15px; }
-#eden-voice-transcriber-root .ev-auth-failed { color: var(--ev-red); font-weight: 600; }
-#eden-voice-transcriber-root .ev-auth-preserved { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--ev-amber-tint); color: var(--ev-amber); font-size: 13px; }
-#eden-voice-transcriber-root .ev-login-form { display: grid; gap: 12px; max-width: 380px; margin-top: 14px; }
-#eden-voice-transcriber-root .ev-login-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
-#eden-voice-transcriber-root .ev-login-form input { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--ev-line-strong); border-radius: 8px; background: white; font-size: 15px; font-weight: 400; }
-#eden-voice-transcriber-root .ev-login-submit { min-height: 42px; margin-top: 2px; font-size: 14px; }
-#eden-voice-transcriber-root .ev-auth-retry { margin-top: 12px; }
+/* Entrada: a etiqueta do logo pende do topo da faixa lilás. Lado a lado quando há largura. */
+#eden-voice-transcriber-root.ev-signed-out .ev-panel { position: relative; container: ev-panel / inline-size; }
+#eden-voice-transcriber-root.ev-signed-out .ev-header { position: absolute; z-index: 1; top: 0; right: 0; padding: 10px; }
+#eden-voice-transcriber-root.ev-signed-out .ev-logo { display: none; }
+#eden-voice-transcriber-root.ev-signed-out .ev-close { color: white; }
+#eden-voice-transcriber-root.ev-signed-out .ev-close:hover { background: #ffffff26; color: white; }
+#eden-voice-transcriber-root .ev-auth-view { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; }
+#eden-voice-transcriber-root .ev-auth-brand { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-shrink: 0; height: 92px; padding: 0 56px 0 20px; background: var(--ev-violet-dark); color: white; }
+#eden-voice-transcriber-root .ev-auth-logo { display: block; align-self: flex-start; width: 136px; height: auto; margin-left: -8px; flex-shrink: 0; }
+#eden-voice-transcriber-root .ev-auth-tagline { display: none; }
+#eden-voice-transcriber-root .ev-auth-wave { display: flex; flex: 0 1 130px; align-items: center; justify-content: space-between; min-width: 0; height: 40px; overflow: hidden; }
+#eden-voice-transcriber-root .ev-auth-wave i { width: 3px; flex-shrink: 0; border-radius: 3px; background: var(--ev-lilac); animation: ev-auth-wave-in .6s ease-out backwards; }
+#eden-voice-transcriber-root .ev-auth-wave i:nth-child(n+5):nth-child(-n+11) { background: var(--ev-orange); }
+#eden-voice-transcriber-root .ev-auth-main { display: flex; flex: 1 0 auto; flex-direction: column; justify-content: center; width: 100%; max-width: 408px; margin: 0 auto; padding: 22px 24px 24px; }
+#eden-voice-transcriber-root .ev-auth-title { font-size: 24px; letter-spacing: -.02em; }
+#eden-voice-transcriber-root .ev-auth-status { margin-top: 4px; color: var(--ev-muted); font-size: 14px; }
+#eden-voice-transcriber-root .ev-auth-failed { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--ev-red-tint); color: var(--ev-red); font-size: 13px; font-weight: 600; }
+#eden-voice-transcriber-root .ev-auth-preserved { margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: var(--ev-amber-tint); color: var(--ev-amber); font-size: 13px; }
+#eden-voice-transcriber-root.ev-auth-loading .ev-auth-main::after { content: ""; width: 24px; height: 24px; margin-top: 18px; border: 3px solid var(--ev-tint); border-top-color: var(--ev-violet); border-radius: 50%; animation: ev-spin .8s linear infinite; }
+#eden-voice-transcriber-root .ev-login-form { display: grid; gap: 14px; margin-top: 18px; }
+#eden-voice-transcriber-root .ev-login-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+#eden-voice-transcriber-root .ev-login-form input { width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--ev-line-strong); border-radius: 10px; background: var(--ev-ground); font-size: 15px; font-weight: 400; transition: border-color .15s, background-color .15s; }
+#eden-voice-transcriber-root .ev-login-form input:hover { border-color: var(--ev-lilac); }
+#eden-voice-transcriber-root .ev-login-form input:focus { border-color: var(--ev-violet); outline: 3px solid #a59ac866; outline-offset: 0; background: white; }
+#eden-voice-transcriber-root .ev-password-field { position: relative; }
+#eden-voice-transcriber-root .ev-password-field input { padding-right: 50px; }
+#eden-voice-transcriber-root .ev-password-toggle { position: absolute; right: 5px; bottom: 5px; width: 36px; height: 36px; border-radius: 7px; background: transparent; color: var(--ev-muted); }
+#eden-voice-transcriber-root .ev-password-toggle:hover { background: var(--ev-tint); color: var(--ev-ink); }
+#eden-voice-transcriber-root .ev-login-submit { min-height: 48px; margin-top: 4px; border-radius: 10px; font-size: 15px; }
+#eden-voice-transcriber-root .ev-login-submit[aria-busy="true"] { opacity: .8; cursor: progress; }
+#eden-voice-transcriber-root .ev-login-submit[aria-busy="true"]::before { content: ""; width: 16px; height: 16px; border: 2px solid #ffffff66; border-top-color: white; border-radius: 50%; animation: ev-spin .8s linear infinite; }
+#eden-voice-transcriber-root .ev-auth-retry { align-self: flex-start; min-height: 44px; margin-top: 18px; padding-inline: 18px; border-radius: 10px; font-size: 14px; }
+@container ev-panel (min-width: 540px) {
+  #eden-voice-transcriber-root.ev-signed-out .ev-close { color: var(--ev-muted); }
+  #eden-voice-transcriber-root.ev-signed-out .ev-close:hover { background: var(--ev-tint); color: var(--ev-ink); }
+  #eden-voice-transcriber-root .ev-auth-view { flex-direction: row; }
+  #eden-voice-transcriber-root .ev-auth-brand { position: sticky; top: 0; flex: 0 0 40%; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; height: auto; max-width: 400px; padding: 0 28px 28px; }
+  #eden-voice-transcriber-root .ev-auth-logo { width: 176px; margin-left: -11px; }
+  #eden-voice-transcriber-root .ev-auth-tagline { display: block; margin-top: auto; font-size: 26px; font-weight: 650; line-height: 1.2; letter-spacing: -.02em; text-wrap: balance; }
+  #eden-voice-transcriber-root .ev-auth-wave { flex: 0 0 64px; max-width: 260px; margin-top: 20px; }
+  #eden-voice-transcriber-root .ev-auth-wave i { width: 4px; }
+  #eden-voice-transcriber-root .ev-auth-main { flex: 1 1 0; min-width: 0; min-height: min-content; padding: 32px; }
+}
 
 /* Ditado */
 #eden-voice-transcriber-root .ev-body { display: flex; flex: 1; flex-direction: column; gap: 14px; min-height: 0; padding: 18px 20px; overflow-y: auto; overscroll-behavior: contain; }
@@ -228,6 +261,8 @@
 #eden-voice-transcriber-root.ev-narrow .ev-actions .ev-primary:first-child:nth-last-child(3) { flex-basis: 100%; }
 
 [data-eden-voice-covered="true"] { opacity: 0 !important; pointer-events: none !important; }
+@keyframes ev-auth-wave-in { from { transform: scaleY(.1); } }
+@keyframes ev-spin { to { transform: rotate(360deg); } }
 @keyframes ev-record-pulse { 50% { opacity: .35; } }
 @keyframes ev-processing-slide { to { transform: translateX(185%); } }
 @media (prefers-reduced-motion: reduce) {
