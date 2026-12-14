@@ -21,7 +21,7 @@ Windows PowerShell:
 $env:EDEN_PEM="C:\\ChavesSeguras\\extension.pem"
 # Opcional se Chrome nao estiver no caminho padrao:
 # $env:CHROME_BIN="C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
-npm run release -- --version 0.9.6
+npm run release -- --version 1.0.0
 ```
 
 Linux/macOS:
@@ -29,7 +29,7 @@ Linux/macOS:
 ```bash
 export EDEN_PEM="$(pwd)/extension-distribution/extension.pem"
 # export CHROME_BIN="/usr/bin/google-chrome"
-npm run release -- --version 0.9.7
+npm run release -- --version 1.0.1
 
 
 test -f "$EDEN_PEM" && echo "PEM encontrado"
