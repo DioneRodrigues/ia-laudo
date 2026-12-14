@@ -22,12 +22,17 @@
     exam: EV.CONFIG.EXAM_CONTEXT_SELECTOR
       ? document.querySelector(EV.CONFIG.EXAM_CONTEXT_SELECTOR)?.textContent : null,
   });
-  EV.contextIsCurrent = (context) => {
+  EV.editorContextFailure = (context) => {
+    if (!context) return 'EDITOR_CONTEXT_UNAVAILABLE';
     try {
       const current = EV.captureContext();
-      return context && context.editor === current.editor && context.url === current.url && context.exam === current.exam;
-    } catch { return false; }
+      if (context.editor !== current.editor) return 'EDITOR_CHANGED';
+      if (context.url !== current.url) return 'URL_CHANGED';
+      if (context.exam !== current.exam) return 'EXAM_SELECTOR_CHANGED';
+      return null;
+    } catch { return 'EDITOR_CONTEXT_UNAVAILABLE'; }
   };
+  EV.contextIsCurrent = (context) => EV.editorContextFailure(context) === null;
   const plainText = (editor) => editor.innerText.replace(/\r\n/g, '\n');
   const waitForEditor = () => new Promise((resolve) => setTimeout(resolve, 80));
 

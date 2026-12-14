@@ -4,12 +4,20 @@
   const running = new Map();
   let timer;
   const normalize = (value) => String(value || '').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('pt-BR');
-  EV.isSameRecordingContext = (saved, current) => {
+  const recordingContextFailure = (saved, current) => {
     const patient = normalize(saved?.patient?.name ?? saved?.patientName);
     const exam = normalize(saved?.exam?.name ?? saved?.examName);
-    // Unknown identity is never sufficient authorization to insert clinical text.
-    return !!patient && !!exam && patient === normalize(current?.patientName) && exam === normalize(current?.examName);
+    const currentPatient = normalize(current?.patientName);
+    const currentExam = normalize(current?.examName);
+    if (!patient) return 'SAVED_PATIENT_MISSING';
+    if (!exam) return 'SAVED_EXAM_MISSING';
+    if (!currentPatient) return 'CURRENT_PATIENT_MISSING';
+    if (patient !== currentPatient) return 'PATIENT_CHANGED';
+    if (!currentExam) return 'CURRENT_EXAM_MISSING';
+    if (exam !== currentExam) return 'EXAM_CHANGED';
+    return null;
   };
+  EV.isSameRecordingContext = (saved, current) => recordingContextFailure(saved, current) === null;
   const emit = () => window.dispatchEvent(new Event('eden-recordings-changed'));
   const structuredError = (stage, error) => EV.createProcessingError(stage, error);
   const failure = (message, code, retryable = false) => Object.assign(new Error(message), { code, retryable });
@@ -94,8 +102,21 @@
       // Capture route/editor before asynchronous work as well as comparing patient/exam before insertion.
       let editorContext;
       try { editorContext = EV.captureContext(); } catch { /* Transcription can still be saved without an editor. */ }
-      const valid = () => (!EV.Auth || EV.Auth.canAccess() && row.ownerUserId === EV.Auth.getCurrentUser()?.id) && isActive() && !!editorContext && EV.contextIsCurrent(editorContext)
-        && EV.isSameRecordingContext(row, EV.getPatientContext());
+      const contextFailure = () => {
+        if (EV.Auth && (!EV.Auth.canAccess() || row.ownerUserId !== EV.Auth.getCurrentUser()?.id)) return 'SESSION_CHANGED';
+        if (!isActive()) return 'OPERATION_INACTIVE';
+        if (!editorContext) return 'EDITOR_CONTEXT_NOT_CAPTURED';
+        return EV.editorContextFailure(editorContext) || recordingContextFailure(row, EV.getPatientContext());
+      };
+      const valid = () => contextFailure() === null;
+      const assertContext = (contextCheck) => {
+        const contextReason = contextFailure();
+        if (contextReason) {
+          throw Object.assign(failure('Não foi possível confirmar o contexto original da gravação.', 'CONTEXT_MISMATCH'), {
+            technical: { contextReason, contextCheck },
+          });
+        }
+      };
       const checkpoint = async (patch) => {
         let saved;
         try { saved = await EV.AudioStore.updateRecording(id, patch); }
@@ -190,14 +211,14 @@
       }
       await checkpoint({ status: 'processing' });
       stage = 'context';
-      if (!valid()) throw failure('O paciente/exame atualmente aberto é diferente da gravação original ou não pôde ser identificado. Transcrição pronta, aguardando contexto correto.', 'CONTEXT_MISMATCH');
+      assertContext('AFTER_TRANSCRIPTION');
       stage = 'eden-editor';
       editorLocked = await EV.AudioStore.claim('__eden_editor__');
       if (!editorLocked) throw failure('Outro ditado está sendo inserido. Aguarde e reprocesse esta gravação.', 'EDITOR_BUSY');
       if (!row.insertion?.success) {
         onStage('inserting');
         await checkpoint({ status: 'inserting' });
-        if (!valid()) throw failure('O paciente ou exame mudou antes da inserção.', 'CONTEXT_MISMATCH');
+        assertContext('BEFORE_INSERTION');
         await EV.insertTextIntoEden(row.transcription.processedText, editorContext, valid);
         await checkpoint({ insertion: { success: true, insertedAt: new Date().toISOString(), error: null } });
         await mark('insertion');
@@ -210,7 +231,7 @@
         onStage('submitting');
         const button = await EV.waitForEdenSubmit(editorContext, valid);
         await checkpoint({ insertion: { submitStartedAt: new Date().toISOString() } });
-        if (!valid()) throw failure('O paciente ou exame mudou antes do envio.', 'CONTEXT_MISMATCH');
+        assertContext('BEFORE_SUBMISSION');
         EV.clickEdenSubmit(button, editorContext);
         await checkpoint({ insertion: { submittedAt: new Date().toISOString() } });
       }
