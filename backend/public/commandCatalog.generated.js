@@ -4,7 +4,7 @@
     const n = document.createElement(tag); if (className) n.className = className;
     if (text != null) n.textContent = text; return n;
   };
-  const contexts = [['mama', 'Mama'], ['tireoide', 'Tireoide'], ['transvaginal', 'Transvaginal'], ['abdome', 'Abdome'], ['global', 'Global (todos os exames)']];
+  const contexts = [['mama', 'Mama'], ['tireoide', 'Tireoide'], ['transvaginal', 'Transvaginal'], ['abdome', 'Abdome'], ['articulacao', 'Articulação'], ['global', 'Global (todos os exames)']];
   const contextName = command => command.category || contexts.find(([id]) => id === command.examContextId)?.[1].replace(/ \(.*/, '') || command.examContextId || 'Sem contexto';
   const searchable = value => String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
   const button = (text, action, className = '') => { const n = el('button', `ev-mask-retry ${className}`.trim(), text); n.type = 'button'; n.onclick = action; return n; };

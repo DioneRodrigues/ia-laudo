@@ -195,6 +195,11 @@
         "abd\xF4men",
         "abdomen"
       ]
+    },
+    {
+      id: "articulacao",
+      label: "Articula\xE7\xE3o",
+      aliases: ["articula\xE7\xE3o", "articula\xE7\xF5es", "punho", "cotovelo", "joelho", "ombro", "tornozelo"]
     }
   ];
   var normalize = (value) => String(value ?? "").toLowerCase().normalize("NFD").replace(new RegExp("\\p{M}", "gu"), "").replace(/\s+/gu, " ").trim();

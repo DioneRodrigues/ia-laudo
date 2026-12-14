@@ -135,6 +135,11 @@ export const EXAM_CATALOG = [
       "abdomen",
     ],
   },
+  {
+    id: "articulacao",
+    label: "Articulação",
+    aliases: ["articulação", "articulações", "punho", "cotovelo", "joelho", "ombro", "tornozelo"],
+  },
 ];
 
 const normalize = (value) =>
