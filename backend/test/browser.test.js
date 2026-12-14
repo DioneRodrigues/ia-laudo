@@ -411,6 +411,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     assert.equal(log.exam.name, 'Mama');
     assert.equal(log.transcription.originalText, transcript);
     assert.equal(log.error.code, 'CONTEXT_MISMATCH');
+    assert.deepEqual(log.error.technical, { contextReason: 'EXAM_CHANGED', contextCheck: 'AFTER_TRANSCRIPTION' });
   });
   await t.test('falha na inserção salva transcrição e erro com stage eden-editor', async () => {
     await prepare(true);

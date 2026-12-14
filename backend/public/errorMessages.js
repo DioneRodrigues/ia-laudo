@@ -48,6 +48,17 @@
     const technical = {};
     for (const key of ['httpStatus', 'upstreamStatus']) if (Number.isInteger(error.technical?.[key])) technical[key] = error.technical[key];
     for (const key of ['upstreamCode', 'requestId']) if (/^[\w.-]{1,100}$/.test(error.technical?.[key] || '')) technical[key] = error.technical[key];
+    if (code === 'CONTEXT_MISMATCH') {
+      const { contextReason, contextCheck } = error.technical || {};
+      if (['SESSION_CHANGED', 'OPERATION_INACTIVE', 'EDITOR_CONTEXT_NOT_CAPTURED', 'EDITOR_CONTEXT_UNAVAILABLE',
+        'EDITOR_CHANGED', 'URL_CHANGED', 'EXAM_SELECTOR_CHANGED', 'SAVED_PATIENT_MISSING', 'SAVED_EXAM_MISSING',
+        'CURRENT_PATIENT_MISSING', 'PATIENT_CHANGED', 'CURRENT_EXAM_MISSING', 'EXAM_CHANGED'].includes(contextReason)) {
+        technical.contextReason = contextReason;
+      }
+      if (['AFTER_TRANSCRIPTION', 'BEFORE_INSERTION', 'BEFORE_SUBMISSION'].includes(contextCheck)) {
+        technical.contextCheck = contextCheck;
+      }
+    }
     return { stage, code, title: friendly.title, userMessage: friendly.message, message: `${friendly.title}. ${friendly.message}`, technical, timestamp: typeof error.timestamp === 'string' && Number.isFinite(Date.parse(error.timestamp)) ? error.timestamp : new Date().toISOString() };
   }
   globalThis.EdenVoice ||= {};

@@ -62,7 +62,7 @@ for (const scenario of [
   const analyze = EV.analyzeRecordedAudio;
   EV.analyzeRecordedAudio = options => analyze({ ...options, decodeAudio: async () => decoded(scenario.amplitude) });
   EV.CONFIG = { REQUEST_TIMEOUT_MS: 1000, AUTO_SUBMIT: false }; EV.AUDIO_RETENTION = { MAX_AUTO_RETRIES: 3 };
-  EV.captureContext = () => ({}); EV.contextIsCurrent = () => true; EV.getPatientContext = () => ({ patientName: 'Teste', examName: 'Abdome' });
+  EV.captureContext = () => ({}); EV.editorContextFailure = () => null; EV.getPatientContext = () => ({ patientName: 'Teste', examName: 'Abdome' });
   EV.insertTextIntoEden = async () => {}; EV.LogStore = { saveLog: async () => {} };
   let calls = 0, event;
   EV.ApiClient = { request: async args => { if (args.path === '/monitoring') { event = args.json; return { ok: true }; }

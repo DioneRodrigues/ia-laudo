@@ -98,7 +98,7 @@ test('FASE 3: extensão instalada, login, UI e áudio após expiração/reload/o
   async function setupPipeline() {
     await execute(`(() => {
       EdenVoice.CONFIG = { ...EdenVoice.CONFIG, AUTO_SUBMIT: false };
-      EdenVoice.captureContext = () => ({}); EdenVoice.contextIsCurrent = () => true;
+      EdenVoice.captureContext = () => ({}); EdenVoice.editorContextFailure = () => null;
       EdenVoice.getPatientContext = () => ({ patientName: 'Paciente', examName: 'Abdome' });
       EdenVoice.insertTextIntoEden = async () => {};
     })()`);

@@ -39,7 +39,7 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
       if (clear) for (const row of await EV.AudioStore.getRecentRecordings()) await EV.AudioStore.deleteRecording(row.id);
       EV.analyzeRecordedAudio = async () => ({ valid: true, status: 'unknown' });
       EV.CONFIG = { ...EV.CONFIG, AUTO_SUBMIT: false, REQUEST_TIMEOUT_MS: 40 };
-      EV.captureContext = () => ({}); EV.contextIsCurrent = () => true;
+      EV.captureContext = () => ({}); EV.editorContextFailure = () => null;
       EV.getPatientContext = () => ({ patientName: ' João   Silva ', examName: 'Abdome' });
       window.calls = 0; window.insertions = 0; window.uploaded = [];
       EV.insertTextIntoEden = async () => { insertions++; };
@@ -285,8 +285,9 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
     assert.deepEqual(await page.evaluate(async () => {
       EdenVoice.getPatientContext = () => ({ patientName: 'Maria Souza', examName: 'Abdome' });
       const id = await save(); const row = await EdenVoice.RecordingProcessor.processRecording(id);
-      return [insertions, row.status, row.processing.lastError.code, row.transcription.originalText, EdenVoice.isSameRecordingContext({}, {})];
-    }), [0, 'failed', 'CONTEXT_MISMATCH', 'original', false]);
+      return [insertions, row.status, row.processing.lastError.code, row.processing.lastError.technical,
+        row.transcription.originalText, EdenVoice.isSameRecordingContext({}, {})];
+    }), [0, 'failed', 'CONTEXT_MISMATCH', { contextReason: 'PATIENT_CHANGED', contextCheck: 'AFTER_TRANSCRIPTION' }, 'original', false]);
   });
   await t.test('player abre diretamente no contexto da extensão e sobrevive ao refresh', async () => {
     await prepare();
