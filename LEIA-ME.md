@@ -29,7 +29,7 @@ Linux/macOS:
 ```bash
 export EDEN_PEM="$(pwd)/extension-distribution/extension.pem"
 # export CHROME_BIN="/usr/bin/google-chrome"
-npm run release -- --version 1.0.1
+npm run release -- --version 1.0.4
 
 
 test -f "$EDEN_PEM" && echo "PEM encontrado"
