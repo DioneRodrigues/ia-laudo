@@ -250,22 +250,25 @@ test('PACS confirma o vínculo entre paciente e UUID do estudo na sessão atual'
     assert.equal(JSON.parse(options.body).variables.id, studyId);
     return { ok: true, json: async () => ({ data: { study: { id: studyId, patient: { id: 'patient-verified' }, dicomDescription: exam.textContent } } }) };
   };
-  const initial = await EV.captureExamSnapshot();
+  const initial = await EV.captureExamSnapshot({ enrich: true });
   assert.equal(initial.identity.patientId, 'patient-verified');
   assert.equal(initial.identity.studyId, studyId);
   assert.equal(initial.identity.accessionNumber, 'ACC-09');
   assert.equal(initial.identity.studyInstanceUID, '1.2.840.1');
   assert.equal(initial.clinical.procedureCode, 'THYROID');
   context.fetch = async () => { throw new Error('Sessão indisponível'); };
-  const unavailable = await EV.captureExamSnapshot();
-  assert.equal(EV.compareExamIdentity(initial.identity, unavailable.identity).status, 'UNAVAILABLE');
-  assert.equal(unavailable.captureReason, 'PACS_STUDY_LOOKUP_UNAVAILABLE');
+  const unavailable = await EV.captureExamSnapshot({ enrich: true });
+  assert.equal(EV.compareExamIdentity(initial, unavailable).status, 'MATCH');
+  assert.equal(unavailable.enrichmentStatus, 'PACS_STUDY_LOOKUP_UNAVAILABLE');
+  assert.equal(unavailable.enrichmentReason, 'PACS_LOOKUP_FAILED');
+  assert.equal(unavailable.source, 'viewer_route');
   // O header e os IDs opcionais podem desaparecer sem invalidar o vínculo PACS.
   context.document.querySelector = () => null;
   context.fetch = async () => ({ ok: true, json: async () => ({ data: { study: { id: studyId, patient: { id: 'patient-verified' } } } }) });
   const minimized = await EV.captureExamSnapshot();
-  assert.equal(EV.compareExamIdentity(initial.identity, minimized.identity).status, 'MATCH');
-  assert.equal(minimized.source, 'pacs_study');
+  assert.equal(EV.compareExamIdentity(initial, minimized).status, 'MATCH');
+  assert.equal(minimized.source, 'viewer_route');
+  assert.equal(minimized.enrichmentStatus, 'not_requested');
 });
 
 test('monitoramento reúne tentativas e eventos sem deixar evento atrasado vencer', () => {
@@ -410,3 +413,137 @@ for (const scenario of ['transient', 'unavailable', 'navigation']) {
     assert.equal(metadata.processing.identityBeforeInsert.examName, 'US Abdome total');
   });
 }
+
+test('rota do viewer vincula A/A → A/B → B/C → A/A ao ID do registro do estudo', async () => {
+  const context = await harness();
+  context.URL = URL;
+  context.document = { querySelector: () => null };
+  context.fetch = async () => assert.fail('A captura da rota não precisa de consulta auxiliar.');
+  vm.runInContext(await source('extension/content/patientContext.js'), context);
+  const EV = context.EdenVoice;
+  let label = 'Abdome total';
+  EV.getPatientContext = () => ({ examName: label });
+  const [a, b, c] = ['b457c52f-7ccd-4636-9f50-b90df9574337', 'b457c52f-7ccd-4636-9f50-b90df9574338', 'b457c52f-7ccd-4636-9f50-b90df9574339'];
+  const visit = async (id, screen = 'viewer') => {
+    context.location = { href: `https://pacs.evacenter.com/${screen}/${id}` };
+    return EV.captureExamSnapshot();
+  };
+  const first = await visit(a);
+  assert.equal(first.identity.patientId, null);
+  assert.equal(first.fields.studyId.source, 'viewer_route');
+  assert.equal(first.fields.studyId.stable, true);
+  for (const id of [b, c]) {
+    const result = EV.compareExamIdentity(first, await visit(id));
+    assert.equal(result.reason, 'MISMATCH_EXAM');
+    assert.equal(result.mismatchedBy.join(), 'studyId');
+  }
+  label = 'US Abdome total';
+  const reopened = await visit(a, 'reportfullscreen');
+  // Mesmo formato já persistido no IndexedDB pela versão anterior.
+  const legacy = { identity: first.identity, routeStudyId: a, source: 'unavailable', captureReason: 'PACS_STUDY_LOOKUP_UNAVAILABLE' };
+  for (const original of [first, legacy]) {
+    const result = EV.compareExamIdentity(original, reopened);
+    assert.equal(result.status, 'MATCH');
+    assert.equal(result.matchedBy.join(), 'studyId');
+  }
+  assert.equal(EV.compareExamIdentity({ identity: {} }, { identity: {} }).status, 'UNAVAILABLE');
+  const domOnly = { identity: { studyId: a }, examName: label };
+  assert.equal(EV.compareExamIdentity(domOnly, domOnly).status, 'UNAVAILABLE');
+  const otherPatient = { ...reopened, identity: { ...reopened.identity, patientId: 'patient-2' } };
+  const originalPatient = { ...first, identity: { ...first.identity, patientId: 'patient-1' } };
+  assert.equal(EV.compareExamIdentity(originalPatient, otherPatient).reason, 'MISMATCH_PATIENT');
+  const dicomStart = { ...first, identity: { ...first.identity, studyInstanceUID: '1.2.840.1' } };
+  const dicomNow = { ...reopened, identity: { ...reopened.identity, studyInstanceUID: '1.2.840.2' } };
+  assert.equal(EV.compareExamIdentity(dicomStart, dicomNow).reason, 'MISMATCH_EXAM');
+  context.document.querySelector = selector => selector === '[data-testid="study-reason-trigger"]'
+    ? { dataset: { studyId: b }, closest: () => null } : null;
+  const conflict = await visit(a);
+  assert.equal(conflict.captureReason, 'CONFLICTING_IDENTITY_SOURCES');
+  assert.equal(EV.compareExamIdentity(first, conflict).status, 'UNAVAILABLE');
+});
+
+test('resultado antigo de revalidação não substitui o resultado mais recente', () => {
+  const store = createTranscriptionLogStore(), doctor = { id: 'owner' }, recordingId = 'identity-order';
+  const { id, token } = store.begin({ doctor, recordingId, attemptCount: 1 });
+  const metadata = (identityValidationCount, status) => ({ processing: { identityValidationCount, identityResult: { status } } });
+  assert.equal(store.finish(id, token, { status: 'success', metadata: metadata(4, 'MATCH') }), true);
+  const currentToken = store.rotateCompletionToken(id);
+  assert.equal(store.finish(id, currentToken, { status: 'error', metadata: metadata(3, 'UNAVAILABLE') }), false);
+  store.receive({ recordingId, status: 'error', eventId: 'late-identity', ...metadata(3, 'UNAVAILABLE') }, doctor);
+  const [log] = store.list();
+  assert.equal(log.status, 'success');
+  assert.equal(log.processing.identityResult.status, 'MATCH');
+  assert.equal(log.processing.attemptCount, 1);
+  assert.equal(log.processing.identityValidationCount, 4);
+});
+
+test('três revalidações reutilizam áudio, filtro, medidas, comandos e texto preparados', async () => {
+  const context = await harness(), EV = context.EdenVoice;
+  for (const script of ['content/patientContext.js', 'services/commandProcessor.generated.js', 'services/recordingProcessor.js']) {
+    vm.runInContext(await source(`extension/${script}`), context);
+  }
+  const studyId = 'b457c52f-7ccd-4636-9f50-b90df9574337';
+  const original = { identity: { studyId }, routeStudyId: studyId, examName: 'Abdome total', source: 'unavailable',
+    captureReason: 'PACS_STUDY_LOOKUP_UNAVAILABLE' };
+  const current = { ...original, source: 'viewer_route', examName: 'US Abdome total' };
+  const originalText = 'Rim direito 11 longitudinal, 4,3 AP, 4,8 transversal.';
+  let row = { id: '55782e6c-6c5e-4f4b-a538-512391b26481', status: 'pending', exam: { name: original.examName },
+    patient: {}, recording: {}, identityAtStart: original, audio: { blob: blob() }, transcription: {} };
+  let reads = 0, available = false, transcriptions = 0, audio = 0, filters = 0, measures = 0, commands = 0, insertions = 0;
+  EV.CONFIG = { AUTO_SUBMIT: false, REQUEST_TIMEOUT_MS: 5000 };
+  EV.AUDIO_RETENTION = { MAX_AUTO_RETRIES: 3 };
+  EV.captureContext = () => ({});
+  EV.contextIsCurrent = () => true;
+  EV.getExamSnapshot = () => available ? current : { identity: {} };
+  EV.captureExamSnapshot = async () => { reads++; return EV.getExamSnapshot(); };
+  EV.analyzeRecordedAudio = async () => { audio++; return { valid: true, status: 'ok' }; };
+  const prepare = EV.prepareClinicalDictation, process = EV.processMedicalCommands;
+  EV.prepareClinicalDictation = (...args) => {
+    filters++;
+    const result = prepare(...args);
+    if (result.measurements.length) measures++;
+    return result;
+  };
+  EV.processMedicalCommands = (...args) => { commands++; return process(...args); };
+  EV.AudioStore = {
+    claim: async () => true, release: async () => {}, getRecording: async () => row,
+    getRecentRecordings: async () => [], cleanupRecordings: async () => {},
+    updateRecording: async (_, patch) => {
+      row = { ...row, ...patch, processing: { ...row.processing, ...patch.processing },
+        transcription: { ...row.transcription, ...patch.transcription }, audio: { ...row.audio, ...patch.audio } };
+      return row;
+    },
+  };
+  EV.ApiClient = { request: async ({ path }) => {
+    if (path === '/monitoring') return { ok: true };
+    assert.equal(path, '/transcribe');
+    transcriptions++;
+    return { ok: true, data: { success: true, text: originalText } };
+  } };
+  EV.insertTextIntoEden = async (text, _, validate) => {
+    assert.equal(text, row.transcription.processedText);
+    assert.equal(validate(), true);
+    insertions++;
+  };
+  await EV.RecordingProcessor.processRecording(row.id);
+  const preparedText = row.transcription.processedText;
+  const pipelineStages = stage => ['audio_validation', 'transcription', 'clinical_filter', 'measurements', 'commands'].includes(stage);
+  const pipelineCheckpoints = row.processing.checkpoints.filter(checkpoint => pipelineStages(checkpoint.stage));
+  assert.equal(row.processing.lastError.code, 'EXAM_IDENTITY_UNAVAILABLE');
+  assert.equal(row.processing.identityPhase, 'awaiting_revalidation');
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    available = attempt === 3;
+    await EV.RecordingProcessor.processRecording(row.id);
+    assert.equal(row.transcription.processedText, preparedText);
+    assert.equal(row.identityAtStart, original);
+    assert.equal(row.processing.identityValidationCount, attempt + 1);
+  }
+  assert.equal(row.status, 'success');
+  assert.equal(row.processing.attemptCount, 1);
+  assert.equal(row.processing.identityCaptureCount, 11);
+  assert.equal(reads, 11);
+  assert.deepEqual([transcriptions, audio, filters, measures, commands, insertions], [1, 1, 1, 1, 1, 1]);
+  assert.deepEqual(row.processing.checkpoints.filter(checkpoint => pipelineStages(checkpoint.stage)), pipelineCheckpoints);
+  assert.equal(row.processing.identityRevalidations.length, 3);
+  assert.equal(row.processing.identityResult.matchedBy.join(), 'studyId');
+});

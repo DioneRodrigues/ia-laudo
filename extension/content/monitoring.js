@@ -145,17 +145,17 @@
       row = next; handlers = callbacks;
       date.dateTime = row.createdAt; date.textContent = new Date(row.createdAt).toLocaleString('pt-BR');
       patient.textContent = value(row.patient?.name); exam.textContent = value(row.exam?.name);
-      metadata.textContent = `${duration(row.audio?.durationSeconds)} de áudio · ${row.processing?.attemptCount || 0} ${(row.processing?.attemptCount || 0) === 1 ? 'tentativa' : 'tentativas'} · ${row.commands?.length || 0} ${(row.commands?.length || 0) === 1 ? 'comando' : 'comandos'}`;
+      metadata.textContent = `${duration(row.audio?.durationSeconds)} de áudio · Processamento: ${row.processing?.attemptCount || 0} · Validação de identidade: ${row.processing?.identityValidationCount ?? '—'} · ${row.commands?.length || 0} ${(row.commands?.length || 0) === 1 ? 'comando' : 'comandos'}`;
       const isBusy = busy();
       badge.dataset.status = row.status === 'success' ? 'success' : isBusy ? 'processing' : row.status;
-      badge.textContent = row.status === 'success' ? 'Processado' : isBusy ? 'Processando…' : row.status === 'auth_required' ? 'Aguardando login' : row.status === 'failed' ? 'Falha no processamento' : 'Pendente';
+      badge.textContent = row.status === 'success' ? 'Processado' : isBusy ? 'Processando…' : row.status === 'auth_required' ? 'Aguardando login' : EV.canRevalidateRecording(row) ? 'Aguardando validação de identidade' : row.status === 'failed' ? 'Falha no processamento' : 'Pendente';
       note.textContent = row.processing?.lastError?.code === 'TRANSCRIPTION_EMPTY' ? 'Nenhuma fala reconhecida. Confira o microfone e faça uma nova gravação.'
         : row.processing?.autoAttempts >= EV.AUDIO_RETENTION.MAX_AUTO_RETRIES ? 'Áudio preservado. Limite automático atingido; reprocese quando desejar.'
           : 'Áudio salvo neste dispositivo.';
       error.hidden = !row.processing?.lastError; error.textContent = row.processing?.lastError?.message || '';
       warning.hidden = !!row.exam?.contextId; warning.textContent = 'Contexto: Não identificado. Comandos específicos desabilitados.';
       retry.hidden = row.status === 'success' || row.processing?.lastError?.code === 'TRANSCRIPTION_EMPTY' || row.processing?.lastError?.code?.startsWith('AUDIO_'); retry.disabled = isBusy; remove.disabled = isBusy;
-      retry.setAttribute('aria-busy', String(isBusy)); setButton(retry, isBusy ? 'Reprocessando…' : EV.canRevalidateRecording(row) ? 'Verificar exame novamente' : row.status === 'auth_required' ? 'Processar gravação pendente' : 'Reprocessar', 'retry');
+      retry.setAttribute('aria-busy', String(isBusy)); setButton(retry, EV.canRevalidateRecording(row) ? (isBusy ? 'Verificando exame…' : 'Verificar exame novamente') : isBusy ? 'Reprocessando…' : row.status === 'auth_required' ? 'Processar gravação pendente' : 'Reprocessar', 'retry');
       original.replaceChildren(); appendHighlightedText(original, row.transcription?.originalText, row.commands);
       processed.textContent = row.transcription?.processedText || '';
       const describeSegment = (s) => `${s.text} — ${s.reason || s.intent}${s.commandCandidates?.length ? '\n' + s.commandCandidates.map((c) => `Comando candidato: ${c.id} · Negado: ${c.negated ? 'sim' : 'não'} · Protegido: ${c.negated ? 'não' : 'sim'}`).join('\n') : ''}`;

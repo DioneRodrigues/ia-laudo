@@ -296,6 +296,7 @@
           transcribing: ['Transcrevendo…', 'O servidor reconhece a fala, verifica comandos médicos e interpreta medidas.'],
           commands_lookup: ['Buscando comandos médicos…', 'Carregando as frases do seu catálogo.'],
           clinical_processing: ['Interpretando valores e comandos…', 'O texto está sendo preparado para o laudo.'],
+          identity_revalidation: ['Verificando o exame aberto…', 'O texto preparado está salvo.'],
           inserting: ['Inserindo no Eden…', 'Aplicando o texto ao editor do exame atual.'],
           submitting: ['Texto inserido. Enviando ao Eden…', 'Aguardando o editor receber o comando.'],
           waiting: ['Acompanhando o processamento…', 'Outra aba está cuidando deste áudio. O resultado aparecerá aqui.'],

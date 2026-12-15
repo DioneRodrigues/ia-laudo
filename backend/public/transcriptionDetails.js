@@ -105,6 +105,7 @@
       ['Código do procedimento', value.clinical?.procedureCode], ['Código do exame', value.clinical?.examCode],
       ['Capturado em', value.capturedAt ? format.fullDate(value.capturedAt) : MISSING],
       ['Fonte', value.source], ['Motivo da captura', value.captureReason],
+      ['Enriquecimento PACS', value.enrichmentStatus], ['Motivo do enriquecimento', value.enrichmentReason],
     ]) : muted('Nenhuma captura de identidade registrada para esta etapa.'));
     return section('Identidade do exame',
       snapshot('Identidade original', log.examSnapshot),
@@ -112,7 +113,12 @@
       snapshot('Identidade atual', processing.identityCurrent || processing.finalExamSnapshot),
       facts([['Resultado', result?.status || 'Sem validação registrada'], ['Motivo', result?.reason],
         ['Etapa', result?.contextCheck], ['Capturas na etapa', result?.attempts],
+        ['Identificadores usados', result?.matchedBy?.join(', ') || null], ['Identificadores divergentes', result?.mismatchedBy?.join(', ') || null],
+        ['Campos ausentes', result?.missingFields?.join(', ') || null], ['Força da evidência', result?.confidence],
         ['Mudança detectada durante a operação', log.examIdentityInvalidation?.navigationReason || log.examIdentityInvalidation?.reason]]),
+      processing.identityCurrent?.fields && Object.keys(processing.identityCurrent.fields).length > 0 && technical('Evidência por campo',
+        Object.fromEntries(Object.entries(processing.identityCurrent.fields).map(([key, field]) => [key,
+          { ...field, usedForMatch: Boolean(result?.matchedBy?.includes(key)) }]))),
       processing.identityEvents?.length > 0 && technical('Eventos de identidade', processing.identityEvents));
   }
 
@@ -148,7 +154,11 @@
         ['Contexto do exame', `${log.exam?.contextLabel || 'Não identificado'} · ${log.exam?.resolution === 'manual' ? 'Manual' : 'Automático'}`],
         ['Duração do áudio', format.duration(log.audio?.durationSeconds)], ['Tamanho', format.size(log.audio?.sizeBytes)],
         ['Tempo de transcrição', log.transcription?.durationMs ? `${format.number(log.transcription.durationMs / 1000)} s` : MISSING],
-        ['Tentativas', log.processing?.attemptCount], ['Última tentativa', log.processing?.lastAttemptAt ? format.fullDate(log.processing.lastAttemptAt) : MISSING],
+        ['Tentativas de processamento', log.processing?.attemptCount], ['Validações de identidade', log.processing?.identityValidationCount],
+        ['Capturas de identidade nessas validações', log.processing?.identityCaptureCount],
+        ['Processamento', log.processing?.identityPhase === 'awaiting_revalidation' ? 'Concluído' : null],
+        ['Inserção', log.insertion?.success ? 'Concluída' : log.processing?.identityPhase === 'awaiting_revalidation' ? 'Aguardando validação de identidade' : null],
+        ['Última tentativa de processamento', log.processing?.lastAttemptAt ? format.fullDate(log.processing.lastAttemptAt) : MISSING],
         ['Reprocessamento', log.processing?.retryDecision || (log.processing?.autoRetryable ? 'Pendente no dispositivo de origem' : MISSING)], ['Recording ID', log.recordingId && el('code', log.recordingId)],
       ])),
       aiConfiguration(log.aiConfiguration),

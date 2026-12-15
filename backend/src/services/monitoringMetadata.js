@@ -4,21 +4,32 @@ const string = (v, max = 200) => typeof v === 'string' ? v.slice(0, max) : undef
 const number = (v) => Number.isFinite(v) && v >= 0 ? v : undefined;
 const bool = (v) => typeof v === 'boolean' ? v : undefined;
 const reason = value => typeof value === 'string' && /^[a-zA-Z_0-9.-]{1,100}$/.test(value) ? value : undefined;
+const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+const identityFields = ['patientId', 'accessionNumber', 'studyInstanceUID', 'studyId', 'examId', 'procedureId'];
+const evidenceFields = value => Array.isArray(value) ? identityFields.filter(field => value.includes(field)) : undefined;
 const stages = new Set(['capture', 'storage', 'audio_storage', 'audio_validation', 'transcription', 'clinical_filter', 'measurements', 'commands', 'command-processing', 'insertion', 'eden-editor', 'eden_submission', 'context']);
 const examSnapshot = snapshot => snapshot && {
   examName: string(snapshot.examName, 1000),
   capturedAt: string(snapshot.capturedAt, 40),
   source: reason(snapshot.source), captureReason: reason(snapshot.captureReason),
+  enrichmentStatus: reason(snapshot.enrichmentStatus), enrichmentReason: reason(snapshot.enrichmentReason),
+  enrichmentHttpStatus: count(snapshot.enrichmentHttpStatus),
   examContextId: reason(snapshot.examContextId),
   clinical: { procedureCode: string(snapshot.clinical?.procedureCode, 100), examCode: string(snapshot.clinical?.examCode, 100) },
-  identity: Object.fromEntries(['patientId', 'accessionNumber', 'studyInstanceUID', 'studyId', 'examId', 'procedureId']
+  identity: Object.fromEntries(identityFields
     .filter(key => typeof snapshot.identity?.[key] === 'string' && /^[\w.:-]{1,200}$/.test(snapshot.identity[key]))
     .map(key => [key, snapshot.identity[key]])),
+  fields: Object.fromEntries(identityFields.filter(key => typeof snapshot.fields?.[key]?.present === 'boolean').map(key => {
+    const field = snapshot.fields[key];
+    return [key, { present: field.present, source: reason(field.source), strength: reason(field.strength), stable: bool(field.stable) }];
+  })),
 };
 const identityResult = value => value && {
   status: ['MATCH', 'MISMATCH', 'UNAVAILABLE'].includes(value.status) ? value.status : undefined,
   reason: reason(value.reason), field: reason(value.field), contextCheck: reason(value.contextCheck),
   navigationReason: reason(value.navigationReason), attempts: number(value.attempts),
+  validation: count(value.validation), confidence: reason(value.confidence),
+  matchedBy: evidenceFields(value.matchedBy), mismatchedBy: evidenceFields(value.mismatchedBy), missingFields: evidenceFields(value.missingFields),
 };
 export function sanitizeMonitoring(input = {}) {
   const audio = input.audio || {}, diagnostics = audio.diagnostics, processing = input.processing || {};
@@ -38,6 +49,11 @@ export function sanitizeMonitoring(input = {}) {
     processing: { finalExamSnapshot: examSnapshot(processing.finalExamSnapshot), status: ['pending', 'failed', 'success', 'uploading', 'processing', 'transcribed', 'inserting'].includes(processing.status) ? processing.status : undefined,
       identityCurrent: examSnapshot(processing.identityCurrent), identityBeforeInsert: examSnapshot(processing.identityBeforeInsert),
       identityResult: identityResult(processing.identityResult),
+      identityPhase: reason(processing.identityPhase), identityValidationCount: count(processing.identityValidationCount),
+      identityCaptureCount: count(processing.identityCaptureCount),
+      identityRevalidations: (Array.isArray(processing.identityRevalidations) ? processing.identityRevalidations : []).slice(-10)
+        .filter(check => count(check?.validation) !== undefined)
+        .map(check => ({ ...identityResult(check), snapshot: examSnapshot(check.snapshot) })),
       identityEvents: (Array.isArray(processing.identityEvents) ? processing.identityEvents : []).slice(-30)
         .filter(event => /^EXAM_IDENTITY_[A-Z_]{1,50}$/.test(event?.code || ''))
         .map(event => ({ code: event.code, timestamp: string(event.timestamp, 40), ...identityResult(event) })),

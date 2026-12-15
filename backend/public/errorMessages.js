@@ -66,7 +66,7 @@
         'CURRENT_PATIENT_MISSING', 'PATIENT_CHANGED', 'CURRENT_EXAM_MISSING', 'EXAM_CHANGED'].includes(contextReason)) {
         technical.contextReason = contextReason;
       }
-      if (['AFTER_TRANSCRIPTION', 'BEFORE_INSERTION', 'BEFORE_SUBMISSION'].includes(contextCheck)) {
+      if (['AFTER_TRANSCRIPTION', 'REVALIDATE_EXAM_IDENTITY', 'BEFORE_INSERTION', 'BEFORE_SUBMISSION'].includes(contextCheck)) {
         technical.contextCheck = contextCheck;
       }
     }

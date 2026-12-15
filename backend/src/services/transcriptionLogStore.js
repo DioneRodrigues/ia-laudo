@@ -144,6 +144,9 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
       const log = get(id);
       const expected = completionTokens.get(id);
       if (!log || !tokenMatches(expected, token) || !['success', 'error'].includes(status)) return false;
+      const previousValidation = log.processing?.identityValidationCount || 0;
+      const incomingValidation = metadata?.processing?.identityValidationCount;
+      if (previousValidation && (!Number.isSafeInteger(incomingValidation) || incomingValidation < previousValidation)) return false;
       const clinical = sanitizePipeline(pipeline);
       if (clinical) {
         // Retain server-only classifier diagnostics when synchronizing a local retry.
@@ -180,7 +183,10 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
           const number = log.processing?.attemptCount || 1;
           const attempt = attempts.get(number) || { attempt: number, events: new Map() };
           const priority = (log.error?.code === 'TRANSCRIPTION_EMPTY' ? 4 : 0) + (log.eventId ? 0 : 2) + (log.status === 'success' || log.status === 'error' ? 1 : 0);
-          if (!attempt.log || priority > attempt.priority) { attempt.log = log; attempt.priority = priority; }
+          const validation = log.processing?.identityValidationCount || 0;
+          if (!attempt.log || validation > attempt.validation || (validation === attempt.validation && priority > attempt.priority)) {
+            attempt.log = log; attempt.priority = priority; attempt.validation = validation;
+          }
           for (const event of log.processing?.checkpoints || []) {
             const eventAttempt = event.attempt || number;
             const owner = attempts.get(eventAttempt) || (eventAttempt === number ? attempt : { attempt: eventAttempt, events: new Map() });
