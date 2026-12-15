@@ -3,8 +3,8 @@ import { createDoctorAiProfileService } from './doctorAiProfileService.js';
 import { resolveExamContext } from '../config/examCatalog.js';
 export function createProcessingContextService(database, commandRuntime, options = {}) {
   const prompts = createPromptService(database, options), profiles = createDoctorAiProfileService(database);
-  return { async load(request, examName) {
-    const exam = resolveExamContext(examName);
+  return { async load(request, examName, structured) {
+    const exam = resolveExamContext(examName, structured);
     // Commands remain fail-closed as in Phase 4; do not switch to shared legacy on database failure.
     const medicalCommands = await commandRuntime.load(request);
     const applicable = medicalCommands.filter(c => c.exams?.includes('global') || c.exams?.includes(exam.id));

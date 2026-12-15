@@ -35,7 +35,7 @@
   const updateRecording = (id, patch) => transaction('readwrite', (store, done) => {
     store.get(id).onsuccess = ({ target }) => {
       if (!target.result) { done(null); return; }
-      const row = { ...target.result, ...patch, id, updatedAt: new Date().toISOString() };
+      const row = { ...target.result, ...patch, id, examSnapshot: target.result.examSnapshot, updatedAt: new Date().toISOString() };
       for (const key of ['audio', 'processing', 'transcription', 'insertion', 'exam']) if (patch[key]) row[key] = { ...target.result[key], ...patch[key] };
       store.put(row); done(row);
     };

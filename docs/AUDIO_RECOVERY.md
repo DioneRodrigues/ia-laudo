@@ -111,9 +111,9 @@ Não existe transação atômica entre o DOM do Eden e IndexedDB. Se o clique de
 
 ## Proteção de contexto
 
-Patient name e exam name salvos são preservados mesmo quando o backend retorna metadados adicionais. Antes de inserir, ambos precisam existir e corresponder à tela atual, ignorando caixa e normalizando espaços. A rota e o elemento do editor também precisam continuar válidos. Mudança durante as operações assíncronas bloqueia a inserção/envio.
+O snapshot de identidade é capturado antes do início da gravação e persistido com o áudio. A inserção exige correspondência do ID do paciente e de um identificador estável do exame (accession, UID DICOM, ID do estudo ou ID do exame), além da continuidade da rota e do editor. A ausência de identidade original em gravações antigas bloqueia a inserção automática e preserva o texto para revisão.
 
-Divergência produz `CONTEXT_MISMATCH`, mantém a transcrição pronta e solicita abrir o contexto correto. Ao voltar ao paciente/exame original, Reprocessar usa os checkpoints, sem novo upload. Nomes ausentes não são considerados uma correspondência segura.
+A divergência de identidade produz `CONTEXT_MISMATCH` com o motivo técnico. A validação clínica ocorre em seguida e tem códigos próprios para incompatibilidade ou ambiguidade. A reabertura do exame original permite retomar os checkpoints sem novo upload quando a identidade inicial pode ser comprovada.
 
 ## Retenção e quota
 

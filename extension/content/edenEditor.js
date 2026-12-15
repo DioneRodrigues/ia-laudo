@@ -19,8 +19,6 @@
   EV.captureContext = () => ({
     editor: EV.findEdenEditor(),
     url: location.href,
-    exam: EV.CONFIG.EXAM_CONTEXT_SELECTOR
-      ? document.querySelector(EV.CONFIG.EXAM_CONTEXT_SELECTOR)?.textContent : null,
   });
   EV.editorContextFailure = (context) => {
     if (!context) return 'EDITOR_CONTEXT_UNAVAILABLE';
@@ -28,7 +26,6 @@
       const current = EV.captureContext();
       if (context.editor !== current.editor) return 'EDITOR_CHANGED';
       if (context.url !== current.url) return 'URL_CHANGED';
-      if (context.exam !== current.exam) return 'EXAM_SELECTOR_CHANGED';
       return null;
     } catch { return 'EDITOR_CONTEXT_UNAVAILABLE'; }
   };
@@ -54,13 +51,16 @@
     selection.addRange(range);
 
     let method = 'execCommand(insertText)';
+    // Focus and selection can synchronously change the active editor.
+    const canWrite = () => valid() && editor.contains(document.activeElement);
+    if (!canWrite()) throw new Error('O editor mudou antes da inserção.');
     try {
       // O Chrome converte \n em parágrafos com insertText. Quebras nativas
       // mantêm duas quebras também no documento interno do ProseMirror.
       const lines = addition.split('\n');
       for (let index = 0; index < lines.length; index++) {
-        if (index && !document.execCommand('insertLineBreak', false)) break;
-        if (lines[index] && !document.execCommand('insertText', false, lines[index])) break;
+        if (index && (!canWrite() || !document.execCommand('insertLineBreak', false))) break;
+        if (lines[index] && (!canWrite() || !document.execCommand('insertText', false, lines[index]))) break;
       }
     } catch { /* Tenta paste somente se nada mudou. */ }
     await waitForEditor();
@@ -73,6 +73,7 @@
       selection.addRange(range);
       const clipboardData = new DataTransfer();
       clipboardData.setData('text/plain', addition);
+      if (!canWrite()) throw new Error('O editor mudou antes da inserção.');
       editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
       await waitForEditor();
     }
@@ -81,7 +82,7 @@
     if (plainText(editor) === before) throw new Error('O TipTap recusou a inserção. O texto está disponível abaixo para cópia manual.');
     editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: addition }));
     await waitForEditor();
-    if (!EV.contextIsCurrent(context)) throw new Error('A página mudou durante a inserção. Confira o exame antes de continuar.');
+    if (!valid()) throw new Error('A página mudou durante a inserção. Confira o exame antes de continuar.');
     const after = plainText(editor);
     // innerText pode representar parágrafos do ProseMirror com quebras diferentes.
     if (comparable(after) !== comparable(text)) {

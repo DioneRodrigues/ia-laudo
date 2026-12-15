@@ -22,7 +22,7 @@ test('FASE 3: extensão instalada, login, UI e áudio após expiração/reload/o
   context.on('console', msg => logs.push(msg.text()));
   await context.route('https://pacs.evacenter.com/**', route => route.fulfill({ contentType: 'text/html',
     body: '<!doctype html><body><div class="tiptap ProseMirror" contenteditable="true" style="width:650px;min-height:500px"></div></body>' }));
-  await context.route('http://0.0.0.0:3009/**', async route => {
+  await context.route('http://10.33.0.7/**', async route => {
     const req = route.request(), path = new URL(req.url()).pathname;
     if (offline) return route.abort();
     if (path === '/auth/login') {
@@ -98,8 +98,9 @@ test('FASE 3: extensão instalada, login, UI e áudio após expiração/reload/o
   async function setupPipeline() {
     await execute(`(() => {
       EdenVoice.CONFIG = { ...EdenVoice.CONFIG, AUTO_SUBMIT: false };
-      EdenVoice.captureContext = () => ({}); EdenVoice.editorContextFailure = () => null;
-      EdenVoice.getPatientContext = () => ({ patientName: 'Paciente', examName: 'Abdome' });
+      EdenVoice.captureContext = () => ({}); EdenVoice.contextIsCurrent = () => true;
+      EdenVoice.getExamSnapshot = () => ({ identity: { patientId: 'patient-auth', studyId: 'study-auth' }, examName: 'Abdome' });
+      EdenVoice.captureExamSnapshot = async () => EdenVoice.getExamSnapshot();
       EdenVoice.insertTextIntoEden = async () => {};
     })()`);
   }
@@ -108,7 +109,7 @@ test('FASE 3: extensão instalada, login, UI e áudio após expiração/reload/o
     id = await execute(`(async () => {
       const id = crypto.randomUUID(), now = new Date().toISOString();
       await EdenVoice.AudioStore.saveRecording({ id, ownerUserId: 'test-doctor', createdAt: now, updatedAt: now, status: 'pending',
-        patient: { name: 'Paciente' }, exam: { name: 'Abdome' }, recording: { startedAt: now, finishedAt: now },
+        patient: { name: 'Paciente' }, exam: { name: 'Abdome' }, examSnapshot: EdenVoice.getExamSnapshot(), recording: { startedAt: now, finishedAt: now },
         audio: { blob: new Blob(['saved-audio'], { type: 'audio/webm' }), diagnostics: { valid: true }, durationSeconds: 120 },
         processing: {}, transcription: {}, insertion: {} }); return id;
     })()`);
@@ -141,7 +142,7 @@ test('FASE 3: extensão instalada, login, UI e áudio após expiração/reload/o
     assert.equal((await execute('EdenVoice.Auth.validateSession()')).state, 'offline');
     const pending = await execute(`(async () => {
       const id = crypto.randomUUID(), now = new Date().toISOString();
-      await EdenVoice.AudioStore.saveRecording({ id, ownerUserId: 'test-doctor', createdAt: now, updatedAt: now, status: 'pending', patient: { name: 'Paciente' }, exam: { name: 'Abdome' }, recording: { startedAt: now, finishedAt: now },
+      await EdenVoice.AudioStore.saveRecording({ id, ownerUserId: 'test-doctor', createdAt: now, updatedAt: now, status: 'pending', patient: { name: 'Paciente' }, exam: { name: 'Abdome' }, examSnapshot: EdenVoice.getExamSnapshot(), recording: { startedAt: now, finishedAt: now },
         audio: { blob: new Blob(['saved-audio'], { type: 'audio/webm' }), diagnostics: { valid: true } }, processing: {}, transcription: {}, insertion: {} });
       return EdenVoice.RecordingProcessor.processRecording(id);
     })()`);

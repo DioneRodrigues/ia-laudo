@@ -254,7 +254,7 @@
         }
         if (!commands.childElementCount) commands.append(element("li", "", "Nenhum comando identificado."));
         details.append(section("Comandos identificados", commands));
-        details.append(section("Texto final inserido no Eden", element("p", "ev-log-final-text", log.finalText || "")));
+        details.append(section(log.insertion?.success === true ? "Texto final inserido no Eden" : "Texto final preparado", element("p", "ev-log-final-text", log.finalText || "")));
         if (log.error?.message) details.append(section("Erro", element("p", "ev-log-error", log.error.message)));
         container.append(details);
         return;

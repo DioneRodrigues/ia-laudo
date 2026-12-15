@@ -2,7 +2,7 @@
 
 O catálogo de exames fica em `backend/src/config/examCatalog.js`, junto ao backend que executa os comandos. O processor permanece em `backend/src/services/commandProcessor.js`. Não há dependência da extensão para executar ou empacotar o backend.
 
-Fluxo: snapshot do nome capturado no Eden → `resolveExamContext` → filtro por `exams` → matching existente → inserção. O servidor resolve o nome; não aceita um `contextId` enviado pelo cliente como autorização para usar um catálogo.
+O servidor resolve o contexto a partir dos campos estruturados disponíveis e da descrição capturada no Eden. Se uma descrição indicar alternativas, o contexto pode ser inferido a partir de evidências explícitas do ditado. Na inserção, a extensão valida a identidade original do paciente e do estudo antes de aceitar essa inferência clínica.
 
 A comparação ignora caixa, acentos e espaços repetidos. Busca frases exatas com limites de palavras, preferindo o alias mais longo dentro de uma especialidade. Se encontrar mais de uma especialidade no mesmo nome, retorna contexto desconhecido. Não usa fuzzy matching nem IA.
 
@@ -45,7 +45,7 @@ A validação de aliases é feita sobre o subconjunto permitido. Assim, aliases 
 
 Nomes ausentes, desconhecidos ou ambíguos habilitam somente regras globais. Logs registram o nome não reconhecido e que os comandos específicos foram desabilitados. A UI mostra o aviso quando recebe a resolução do backend; o histórico também destaca o contexto desconhecido.
 
-Se o paciente ou exame mudar entre gravação, transcrição e inserção, a extensão impede usar o resultado no contexto novo. A captura do DOM continua igual.
+Se o paciente ou exame mudar entre gravação, transcrição e inserção, a extensão impede usar o resultado no contexto novo. A extensão compara identificadores persistidos e verifica se a rota e o editor continuam ativos.
 
 TODO: oferecer seleção manual antes de enviar a transcrição. Isso exige o estado temporário no painel, transporte explícito, validação do ID no backend e testes do descarte ao iniciar outro ditado. Nesta etapa somente resolução automática está habilitada; nenhuma seleção é persistida.
 

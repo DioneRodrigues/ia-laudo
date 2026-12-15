@@ -4,16 +4,23 @@ const string = (v, max = 200) => typeof v === 'string' ? v.slice(0, max) : undef
 const number = (v) => Number.isFinite(v) && v >= 0 ? v : undefined;
 const bool = (v) => typeof v === 'boolean' ? v : undefined;
 const stages = new Set(['capture', 'storage', 'audio_storage', 'audio_validation', 'transcription', 'clinical_filter', 'measurements', 'commands', 'command-processing', 'insertion', 'eden-editor', 'eden_submission', 'context']);
+const examSnapshot = snapshot => snapshot && {
+  examName: string(snapshot.examName, 1000),
+  identity: Object.fromEntries(['patientId', 'accessionNumber', 'studyInstanceUID', 'studyId', 'examId', 'procedureId']
+    .filter(key => typeof snapshot.identity?.[key] === 'string' && /^[\w.:-]{1,200}$/.test(snapshot.identity[key]))
+    .map(key => [key, snapshot.identity[key]])),
+};
 export function sanitizeMonitoring(input = {}) {
   const audio = input.audio || {}, diagnostics = audio.diagnostics, processing = input.processing || {};
   const track = diagnostics?.track || {};
   return {
+    examSnapshot: examSnapshot(input.examSnapshot),
     recordingId: string(input.recordingId, 100),
     audio: { durationSeconds: number(audio.durationSeconds), durationMs: number(audio.durationSeconds * 1000), sizeBytes: number(audio.sizeBytes), mimeType: string(audio.mimeType, 100),
       ...(diagnostics ? { diagnostics: { status: ['ok', 'silent', 'too_short', 'empty_blob', 'track_muted', 'track_ended', 'decode_failed', 'unknown'].includes(diagnostics.status) ? diagnostics.status : 'unknown',
         valid: bool(diagnostics.valid), signal: { rms: number(diagnostics.signal?.rms), peak: number(diagnostics.signal?.peak), hasUsefulSignal: bool(diagnostics.signal?.hasUsefulSignal) },
         track: { enabled: bool(track.enabled), muted: bool(track.muted), readyState: ['live', 'ended'].includes(track.readyState) ? track.readyState : undefined, sampleRate: number(track.sampleRate), channelCount: number(track.channelCount) } } } : {}) },
-    processing: { status: ['pending', 'failed', 'success', 'uploading', 'processing', 'transcribed', 'inserting'].includes(processing.status) ? processing.status : undefined,
+    processing: { finalExamSnapshot: examSnapshot(processing.finalExamSnapshot), status: ['pending', 'failed', 'success', 'uploading', 'processing', 'transcribed', 'inserting'].includes(processing.status) ? processing.status : undefined,
       attemptCount: number(processing.attemptCount), retryCount: number(processing.retryCount), lastAttemptAt: string(processing.lastAttemptAt, 40), autoRetryable: bool(processing.autoRetryable),
       checkpoints: (Array.isArray(processing.checkpoints) ? processing.checkpoints : []).slice(-100).filter(c => stages.has(c?.stage)).map(c => ({ stage: c.stage, status: ['success', 'failed', 'unknown', 'skipped'].includes(c.status) ? c.status : 'unknown', timestamp: string(c.timestamp, 40), attempt: number(c.attempt), code: /^[A-Z_0-9]{1,100}$/.test(c.code || '') ? c.code : undefined })) },
     insertion: { success: bool(input.insertion?.success), skipped: bool(input.insertion?.skipped), insertedAt: string(input.insertion?.insertedAt, 40) },

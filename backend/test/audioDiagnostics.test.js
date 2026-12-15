@@ -62,7 +62,13 @@ for (const scenario of [
   const analyze = EV.analyzeRecordedAudio;
   EV.analyzeRecordedAudio = options => analyze({ ...options, decodeAudio: async () => decoded(scenario.amplitude) });
   EV.CONFIG = { REQUEST_TIMEOUT_MS: 1000, AUTO_SUBMIT: false }; EV.AUDIO_RETENTION = { MAX_AUTO_RETRIES: 3 };
-  EV.captureContext = () => ({}); EV.editorContextFailure = () => null; EV.getPatientContext = () => ({ patientName: 'Teste', examName: 'Abdome' });
+  const snapshot = { identity: { patientId: 'patient', studyId: 'study' }, examName: 'Abdome' };
+  row.examSnapshot = snapshot;
+  for (const script of ['content/patientContext.js', 'services/commandProcessor.generated.js']) {
+    vm.runInContext(await source(`extension/${script}`), context);
+  }
+  EV.getExamSnapshot = () => snapshot; EV.captureExamSnapshot = async () => snapshot;
+  EV.captureContext = () => ({}); EV.contextIsCurrent = () => true; EV.getPatientContext = () => ({ patientName: 'Teste', examName: 'Abdome' });
   EV.insertTextIntoEden = async () => {}; EV.LogStore = { saveLog: async () => {} };
   let calls = 0, event;
   EV.ApiClient = { request: async args => { if (args.path === '/monitoring') { event = args.json; return { ok: true }; }
@@ -87,7 +93,7 @@ for (const scenario of [
     assert.equal(remote.audio.blob, undefined);
   } else {
     assert.equal(result.status, 'success');
-    assert.deepEqual(Array.from(result.processing.checkpoints, c => c.stage), ['audio_validation','transcription','clinical_filter','measurements','commands','insertion']);
+    assert.deepEqual(Array.from(result.processing.checkpoints, c => c.stage), ['audio_validation','transcription','clinical_filter','measurements','commands','context','insertion']);
   }
 });
 
@@ -139,4 +145,104 @@ test('HTTP: monitoring sem áudio, multipart e retorno de status compartilham di
   assert.equal(store.list()[0].measurements[0].calculation.result, 118.7);
   assert.equal(store.list()[0].clinicalFilter.mode, 'ai');
   assert.doesNotMatch(JSON.stringify(store.list()), /DO_NOT_STORE/);
+});
+
+const thyroidDictation = 'Lobo direito, 4,1 por 1,7. Por 1,6. Istmo. Lobo esquerdo. Chammas 2. Nódulo sólido-cístico TI-RADS 3.';
+const thyroidSnapshot = { identity: { patientId: 'patient-1', accessionNumber: 'accession-1', studyId: 'study-1' }, examName: 'Tireoide ou escroto com Doppler' };
+
+for (const [name, change, expected] of [
+  ['descrição ambígua e ditado de tireoide', {}, null],
+  ['outro paciente com o mesmo nome', { identity: { patientId: 'patient-2' } }, 'PATIENT_CHANGED'],
+  ['outro accession no mesmo paciente', { identity: { accessionNumber: 'accession-2' } }, 'ACCESSION_CHANGED'],
+  ['outro estudo no mesmo paciente', { identity: { studyId: 'study-2' } }, 'STUDY_CHANGED'],
+  ['variante do nome de tireoide', { examName: 'US Tireoide com Doppler' }, null],
+  ['procedimento estruturado de mama', { clinical: { bodyPart: 'BREAST' } }, 'EXAM_CONTEXT_CHANGED'],
+  ['sem identificação original', { legacy: true }, 'EXAM_IDENTITY_UNAVAILABLE'],
+  ['troca durante o checkpoint anterior à escrita', { race: true }, 'PATIENT_CHANGED'],
+]) test(`inserção segura: ${name}`, async () => {
+  const context = await harness(), EV = context.EdenVoice;
+  for (const script of ['content/patientContext.js', 'services/commandProcessor.generated.js', 'services/recordingProcessor.js']) {
+    vm.runInContext(await source(`extension/${script}`), context);
+  }
+  const initial = change.examName ? { ...thyroidSnapshot, examName: 'Tireoide' } : thyroidSnapshot;
+  const current = { ...initial, ...change, identity: { ...initial.identity, ...change.identity } };
+  const resolved = EV.resolveExamContext(initial.examName, initial.clinical, thyroidDictation);
+  assert.equal(resolved.id, 'tireoide');
+  const clinical = EV.prepareClinicalDictation(thyroidDictation, { resolvedExam: resolved }, { info() {}, warn() {} });
+  const audio = blob();
+  let row = { id: 'same-recording', status: 'pending', exam: { name: initial.examName, contextId: resolved.id },
+    examSnapshot: change.legacy ? undefined : initial, audio: { blob: audio, diagnostics: { valid: true, status: 'ok' } }, pipelineVersion: 5,
+    transcription: { originalText: thyroidDictation, processedText: clinical.text }, measurements: clinical.measurements, commands: [{ id: 'command' }] };
+  let active = current, inserts = 0, attempts = 0;
+  EV.CONFIG = { AUTO_SUBMIT: false };
+  EV.AUDIO_RETENTION = { MAX_AUTO_RETRIES: 3 };
+  EV.captureContext = () => ({});
+  EV.contextIsCurrent = () => true;
+  EV.getExamSnapshot = () => active;
+  EV.captureExamSnapshot = async () => active;
+  EV.AudioStore = {
+    claim: async () => true, release: async () => {}, getRecording: async () => row,
+    getRecentRecordings: async () => [], cleanupRecordings: async () => {},
+    updateRecording: async (_, patch) => {
+      row = { ...row, ...patch, processing: { ...row.processing, ...patch.processing } };
+      if (change.race && !attempts && patch.status === 'inserting') active = { ...initial, identity: { ...initial.identity, patientId: 'patient-2' } };
+      return row;
+    },
+  };
+  EV.ApiClient = { request: async ({ path }) => { assert.equal(path, '/monitoring'); return { ok: true }; } };
+  EV.insertTextIntoEden = async (text, _, validate) => {
+    assert.ok(validate());
+    assert.ok(row.processing.checkpoints.some(checkpoint => checkpoint.stage === 'context' && checkpoint.status === 'success'));
+    assert.equal(text, clinical.text);
+    inserts++;
+  };
+  const result = await EV.RecordingProcessor.processRecording(row.id);
+  assert.equal(result.status, expected ? 'failed' : 'success');
+  assert.equal(inserts, expected ? 0 : 1);
+  assert.equal(result.processing.lastError?.technical.reason ?? null, expected);
+  if (expected) {
+    assert.equal(result.processing.lastError.stage, 'context');
+    assert.equal(result.processing.lastError.code, expected === 'EXAM_CONTEXT_CHANGED' ? expected : 'CONTEXT_MISMATCH');
+    assert.equal(result.audio.blob, audio);
+    assert.equal(result.transcription.originalText, thyroidDictation);
+    assert.equal(result.transcription.processedText, clinical.text);
+    assert.equal(result.measurements, clinical.measurements);
+    assert.equal(result.commands[0].id, 'command');
+    if (!change.legacy) {
+      attempts++;
+      active = initial;
+      assert.equal((await EV.RecordingProcessor.processRecording(result.id)).status, 'success');
+      assert.equal(inserts, 1);
+    }
+  }
+});
+
+test('PACS confirma o vínculo entre paciente e UUID do estudo na sessão atual', async () => {
+  const context = await harness();
+  const studyId = '2b04d34e-e759-416f-9878-9a46d0db8cf2';
+  const exam = { dataset: { accessionNumber: 'ACC-09', studyInstanceUid: '1.2.840.1', procedureCode: 'THYROID' },
+    textContent: 'Tireoide ou escroto com Doppler', closest: () => null };
+  context.location = { href: `https://pacs.evacenter.com/viewer/${studyId}` };
+  context.document = { querySelector: selector => selector === '[data-testid="study-reason-trigger"]' ? exam : null };
+  context.AbortSignal = AbortSignal;
+  context.URL = URL;
+  for (const script of ['content/patientContext.js']) {
+    vm.runInContext(await source(`extension/${script}`), context);
+  }
+  const EV = context.EdenVoice;
+  context.fetch = async (url, options) => {
+    assert.equal(url, 'https://api.evacenter.com/graphql/');
+    assert.equal(options.credentials, 'include');
+    assert.equal(JSON.parse(options.body).variables.id, studyId);
+    return { ok: true, json: async () => ({ data: { study: { id: studyId, patient: { id: 'patient-verified' }, dicomDescription: exam.textContent } } }) };
+  };
+  const initial = await EV.captureExamSnapshot();
+  assert.equal(initial.identity.patientId, 'patient-verified');
+  assert.equal(initial.identity.studyId, studyId);
+  assert.equal(initial.identity.accessionNumber, 'ACC-09');
+  assert.equal(initial.identity.studyInstanceUID, '1.2.840.1');
+  assert.equal(initial.clinical.procedureCode, 'THYROID');
+  context.fetch = async () => { throw new Error('Sessão indisponível'); };
+  const unavailable = await EV.captureExamSnapshot();
+  assert.equal(EV.compareExamIdentity(initial.identity, unavailable.identity), 'EXAM_IDENTITY_UNAVAILABLE');
 });

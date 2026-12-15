@@ -53,8 +53,8 @@ export function createAudioRecordingService(database, storage, { now = () => new
         return tx.audioRecording.update({ where: { id }, data: { status: 'PROCESSING', processingToken: token, processingUntil: new Date(now().getTime() + 10 * 60000) } });
       });
     },
-    async finishProcessing(id, token, failed) {
-      await database.audioRecording.updateMany({ where: { id, processingToken: token, status: 'PROCESSING', deletedAt: null }, data: { status: failed ? 'FAILED' : 'PROCESSED', processingUntil: null } });
+    async finishProcessing(id, token, failed, exam) {
+      await database.audioRecording.updateMany({ where: { id, processingToken: token, status: 'PROCESSING', deletedAt: null }, data: { status: failed ? 'FAILED' : 'PROCESSED', processingUntil: null, ...(exam ? { examContextId: exam.contextId } : {}) } });
       return database.audioRecording.findUnique({ where: { id } });
     },
     async clientResult(id, userId, failed, token) { if (!enabled) return; await database.audioRecording.updateMany({ where: { id, doctorUserId: userId, processingToken: token, deletedAt: null, status: { in: ['PROCESSED','FAILED'] } }, data: { status: failed ? 'FAILED' : 'PROCESSED' } }); },

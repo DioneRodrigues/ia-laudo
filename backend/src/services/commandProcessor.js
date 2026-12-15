@@ -896,9 +896,9 @@ export function createMedicalCommandProcessor(commands) {
     details.count = 0;
     details.commands = [];
 
-    const examContext = resolveExamContext(context.examName);
-    details.exam = resolveExamMetadata(context.examName);
-    details.examResolution = { source: "automatic" };
+    const examContext = context.resolvedExam || resolveExamContext(context.examName);
+    details.exam = resolveExamMetadata(context.examName, examContext);
+    details.examResolution = { source: examContext.source || "automatic" };
 
     const allowedCommands = commands.filter(
       (command) =>

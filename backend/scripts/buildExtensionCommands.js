@@ -5,12 +5,14 @@ import { fileURLToPath } from 'node:url';
 // Shared source of truth: do not hand-edit the generated extension bundle.
 await build({
   stdin: {
-    contents: `import { createMedicalCommandProcessor } from './src/services/commandProcessor.js';
+    contents: `import { resolveExamContext, resolveDictatedExam } from './src/config/examCatalog.js';
+      import { createMedicalCommandProcessor } from './src/services/commandProcessor.js';
       import { prepareClinicalDictation } from './src/services/clinicalPipeline.js';
       import { detectMedicalCommands } from './src/services/medicalCommandDetector.js';
       import { detectMeasurements } from './src/services/measurementDetector.js';
       import { detectSystemCommands } from './src/services/systemCommandDetector.js';
       globalThis.EdenVoice ||= {};
+      Object.assign(globalThis.EdenVoice, { resolveExamContext, resolveDictatedExam });
       globalThis.EdenVoice.detectSystemCommands = detectSystemCommands;
       globalThis.EdenVoice.detectMeasurements = detectMeasurements;
       globalThis.EdenVoice.detectMedicalCommands = (text, context = {}) => detectMedicalCommands(text, { ...context, medicalCommands: context.medicalCommands ?? [] });

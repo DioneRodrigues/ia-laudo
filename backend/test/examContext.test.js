@@ -77,3 +77,12 @@ test('múltiplos comandos incluindo BI-RADS em catálogo de teste, sem cascata',
   assert.equal(process('Nódulo sólido. BI-RADS 2.', details, silent, { examName: 'Mama' }), 'nodulo. birads.');
   assert.equal(details.count, 2);
 });
+
+test('procedimento tireoide ou escroto permanece ambíguo sem evidência específica', () => {
+  const name = 'Tireoide ou escroto com Doppler';
+  assert.ok(resolveExamContext(name).ambiguous);
+  assert.equal(resolveExamContext(name, {}, 'Lobo direito.').id, null);
+  assert.equal(resolveExamContext(name, {}, 'Lobo direito. Istmo. Chammas 2. TI-RADS 3.').id, 'tireoide');
+  assert.equal(resolveExamContext(name, { bodyPart: 'BREAST' }, 'Istmo. Chammas 2.').id, 'mama');
+  assert.equal(resolveExamContext(name, { bodyPart: 'SCROTUM' }, 'Istmo. Chammas 2.').id, 'escroto');
+});

@@ -72,3 +72,30 @@ test('negação de comando continua prevalecendo sobre medidas', () => {
   const result = prepareClinicalDictation('Não tem nódulo irregular, medindo 2 por 3.', { examName: 'Mama' }, silent);
   assert.equal(result.filteredText, ''); assert.equal(result.filterDetails.segments[0].reason, 'negated_medical_command');
 });
+
+test('continuação adjacente recupera a terceira dimensão no filtro determinístico e no classificador', () => {
+  const text = 'Lobo direito, 4,1 por 1,7. Por 1,6.';
+  const classification = { segments: [{ id: 0, include: true, reason: 'report' }, { id: 1, include: false, reason: 'unknown' }] };
+  for (const options of [{}, { classification }]) {
+    const result = prepareClinicalDictation(text, context, silent, options);
+    assert.equal(result.filteredText, text);
+    assert.equal(result.measurements[0].structure, 'lobo_direito_tireoide');
+    assert.deepEqual(result.measurements.map(item => item.values), [[4.1, 1.7, 1.6]]);
+    assert.equal(result.measurements[0].type, 'dimensions3d');
+    assert.match(result.text, /4,1 x 1,7 x 1,6/);
+  }
+});
+
+test('continuação exige adjacência, estrutura inequívoca e marcador de dimensão', () => {
+  for (const gap of ['Lobo esquerdo.', 'Você está bem?']) {
+    const input = `Lobo direito, 4,1 por 1,7. ${gap} Por 1,6.`;
+    assert.deepEqual(prepareClinicalDictation(input, context, silent).measurements.map(item => item.values), [[4.1, 1.7]]);
+  }
+  const input = 'Lobo direito, 4,1 por 1,7. 1,6.';
+  assert.deepEqual(prepareClinicalDictation(input, context, silent).measurements.map(item => item.values), [[4.1, 1.7]]);
+});
+
+test('Doppler não gera dimensões nem volume anatômico', () => {
+  const text = 'Lobo direito. 9,3 IR 1,0. Lobo esquerdo. Velocidade 5,0 IR 0,6. Velocidade 5,0 por 0,6 cm/s.';
+  assert.deepEqual(prepareClinicalDictation(text, context, silent).measurements, []);
+});

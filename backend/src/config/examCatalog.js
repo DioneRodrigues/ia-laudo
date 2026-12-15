@@ -152,7 +152,10 @@ const normalize = (value) =>
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export function resolveExamContext(examName) {
+const anatomy = { thyroid: 'tireoide', breast: 'mama', abdomen: 'abdome', scrotum: 'escroto' };
+const catalogs = [...EXAM_CATALOG, { id: 'escroto', label: 'Escroto', aliases: ['escroto', 'escrotal'] }];
+
+function resolveLabel(examName) {
   const originalName = typeof examName === "string" ? examName : "";
   const unknown = {
     id: null,
@@ -164,13 +167,14 @@ export function resolveExamContext(examName) {
   const name = normalize(originalName);
   if (!name) return unknown;
 
-  const matches = EXAM_CATALOG.map((exam) => {
+  const matchName = Object.hasOwn(anatomy, name) ? anatomy[name] : name;
+  const matches = catalogs.map((exam) => {
     const alias = exam.aliases
       .filter((candidate) =>
         new RegExp(
           `(?<![\\p{L}\\p{N}_])${escapeRegex(normalize(candidate))}(?![\\p{L}\\p{N}_])`,
           "u",
-        ).test(name),
+        ).test(matchName),
       )
       .sort((a, b) => normalize(b).length - normalize(a).length)[0];
 
@@ -185,11 +189,38 @@ export function resolveExamContext(examName) {
   }).filter(Boolean);
 
   // Se o mesmo nome combinar com mais de uma especialidade, falha de forma segura.
-  return matches.length === 1 ? matches[0] : unknown;
+  if (matches.length > 1 || (matches.length && /\bou\b/u.test(name.replace(/\bcom ou sem\b/gu, '')))) {
+    return { ...unknown, ambiguous: true, candidates: matches.map(match => match.id) };
+  }
+  return matches[0] || unknown;
 }
 
-export function resolveExamMetadata(examName) {
-  const context = resolveExamContext(examName);
+export function resolveDictatedExam(text) {
+  const value = normalize(text);
+  const thyroid = /\b(?:ti[ -]?rads|chammas)\b/u.test(value)
+    && /\b(?:istmo|lobo direito|lobo esquerdo|tireoide)\b/u.test(value);
+  const breast = /\bbi[ -]?rads\b/u.test(value)
+    && /\b(?:mama[s]?|mamaria[s]?|retroareolar)\b/u.test(value);
+  return thyroid === breast ? null : thyroid ? 'tireoide' : 'mama';
+}
+
+export function resolveExamContext(examName, structured, dictation) {
+  const label = resolveLabel(examName);
+  const codes = ['procedureCode', 'examCode', 'bodyPart', 'protocol', 'studyDescription', 'modality'];
+  const resolved = codes.map(key => resolveLabel(structured?.[key])).filter(item => item.id);
+  const ids = new Set(resolved.map(item => item.id));
+  if (ids.size > 1) return { ...label, id: null, label: null, matchedAlias: null, ambiguous: true, structuredConflict: true };
+  if (ids.size === 1) return { ...resolved[0], originalName: label.originalName, source: 'structured' };
+  if (label.ambiguous) {
+    const inferred = resolveDictatedExam(dictation);
+    if (inferred && label.candidates.includes(inferred)) {
+      return { ...resolveLabel(inferred), originalName: label.originalName, source: 'dictation' };
+    }
+  }
+  return label;
+}
+
+export function resolveExamMetadata(examName, context = resolveExamContext(examName)) {
   return {
     name: context.originalName,
     contextId: context.id,

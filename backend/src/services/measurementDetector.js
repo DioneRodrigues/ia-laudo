@@ -3,9 +3,9 @@ import { normalizeClinical, DICTATION_PATTERNS as P } from '../config/clinicalDi
 import { MEASUREMENT_STRUCTURES, MEASUREMENT_SIGNALS as S } from '../config/measurementDetection.js';
 import { splitDictation, stripTrailingFillers } from './clinicalText.js';
 const number = '\\d+(?:[.,]\\d+)?';
-const sequence = new RegExp(`(?<![\\d.,])${number}(?:\\s*(?:por|x|vezes)\\s*${number}){1,2}(?!\\d|[.,]\\d)`, 'u');
+const sequence = new RegExp(`(?<![\\d.,])${number}(?:\\s*(?:por|x|vezes|×)\\s*${number}){1,2}(?!\\d|[.,]\\d)`, 'u');
 export function detectMeasurementSegment(text, context = {}) {
-  const exam = context.examName != null ? resolveExamContext(context.examName).id
+  const exam = context.resolvedExam ? context.resolvedExam.id : context.examName != null ? resolveExamContext(context.examName).id
     : resolveExamContext(typeof context.examContext === 'string' ? context.examContext : context.examContext?.id).id;
   const value = normalizeClinical(stripTrailingFillers(text));
   const structures = (MEASUREMENT_STRUCTURES[exam || 'tireoide'] || []).filter((s) => s.pattern.test(value));
@@ -15,7 +15,7 @@ export function detectMeasurementSegment(text, context = {}) {
   const following = structureMatch ? value.slice(structureMatch.index + structureMatch[0].length).replace(/^[\s,:]+/u, '') : '';
   const list = structureMatch ? following.match(new RegExp(`^(${number})\\s*,\\s+(${number})\\s*,\\s+(${number})(?!\\d|[.,]\\d)`, 'u')) : null;
   const chain = value.match(sequence);
-  const associatedTriple = structureMatch && (list || following.match(new RegExp(`^${number}(?:\\s*(?:por|x|vezes)\\s*${number}){2}(?!\\d|[.,]\\d)`, 'u')));
+  const associatedTriple = structureMatch && (list || following.match(new RegExp(`^${number}(?:\\s*(?:por|x|vezes|×)\\s*${number}){2}(?!\\d|[.,]\\d)`, 'u')));
   const axisCount = [...value.matchAll(S.axes)].length;
   const numbers = [...value.matchAll(new RegExp(number, 'gu'))].map((m) => Number(m[0].replace(',', '.')));
   // Axis labels can precede or follow the value. This is evidence, not an axis assignment.

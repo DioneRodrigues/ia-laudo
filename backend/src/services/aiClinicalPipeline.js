@@ -6,7 +6,7 @@ import { detectMedicalCommands } from './medicalCommandDetector.js';
 import { resolveExamContext } from '../config/examCatalog.js';
 import { CLINICAL_FILTER_CONFIG } from '../config/clinicalFilter.js';
 export async function prepareClinicalDictationWithAI(originalText, context, logger, { classifier, config = CLINICAL_FILTER_CONFIG, signal } = {}) {
-  const exam = resolveExamContext(context.examName);
+  const exam = context.resolvedExam || resolveExamContext(context.examName);
   const originalSegments = segmentTranscription(originalText);
   const systemCommands = detectSystemCommands(originalText, originalSegments);
   const commands = detectMedicalCommands(originalText, context).commands;

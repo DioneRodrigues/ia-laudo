@@ -31,6 +31,8 @@
     EDITOR_BUSY: ['Outro ditado está sendo inserido', 'Aguarde a conclusão e tente novamente.'],
     INSERTION_UNCONFIRMED: ['Confira o texto no Eden', 'O conteúdo do editor mudou. Confira o laudo e envie pelo Eden manualmente.'],
     SUBMIT_UNCONFIRMED: ['Confira o relatório no Eden', 'O envio anterior não foi confirmado. Confira o relatório antes de reenviar.'],
+    EXAM_CONTEXT_CHANGED: ['Confira o contexto clínico', 'O ditado e o exame indicam especialidades diferentes. Revise o texto antes de continuar.'],
+    EXAM_CONTEXT_AMBIGUOUS: ['Confira o contexto clínico', 'O contexto clínico do exame não pôde ser confirmado. Revise o texto antes de continuar.'],
     CONTEXT_MISMATCH: ['Confira o paciente e o exame', 'Abra o exame original desta gravação antes de tentar novamente.'],
     COMMAND_PROCESSING_FAILED: ['Falha nos comandos médicos', 'A transcrição foi preservada. Tente novamente.'],
     PROCESS_FAILED: ['Não foi possível concluir o processamento', 'Confira o histórico e tente novamente.'],
@@ -48,9 +50,10 @@
     const technical = {};
     for (const key of ['httpStatus', 'upstreamStatus']) if (Number.isInteger(error.technical?.[key])) technical[key] = error.technical[key];
     for (const key of ['upstreamCode', 'requestId']) if (/^[\w.-]{1,100}$/.test(error.technical?.[key] || '')) technical[key] = error.technical[key];
+    if (['PATIENT_CHANGED', 'EXAM_CHANGED', 'ACCESSION_CHANGED', 'STUDY_CHANGED', 'EXAM_CONTEXT_CHANGED', 'EXAM_CONTEXT_AMBIGUOUS', 'EXAM_IDENTITY_UNAVAILABLE'].includes(error.technical?.reason)) technical.reason = error.technical.reason;
     if (code === 'CONTEXT_MISMATCH') {
       const { contextReason, contextCheck } = error.technical || {};
-      if (['SESSION_CHANGED', 'OPERATION_INACTIVE', 'EDITOR_CONTEXT_NOT_CAPTURED', 'EDITOR_CONTEXT_UNAVAILABLE',
+      if ((technical.reason && technical.reason === contextReason) || ['SESSION_CHANGED', 'OPERATION_INACTIVE', 'EDITOR_CONTEXT_NOT_CAPTURED', 'EDITOR_CONTEXT_UNAVAILABLE',
         'EDITOR_CHANGED', 'URL_CHANGED', 'EXAM_SELECTOR_CHANGED', 'SAVED_PATIENT_MISSING', 'SAVED_EXAM_MISSING',
         'CURRENT_PATIENT_MISSING', 'PATIENT_CHANGED', 'CURRENT_EXAM_MISSING', 'EXAM_CHANGED'].includes(contextReason)) {
         technical.contextReason = contextReason;

@@ -31,7 +31,7 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
       chrome.runtime.getURL ||= (path = '') => `${location.origin}/${path}`;
     });
     await page.addScriptTag({ content: `window.createTestAudioBlob = ${createTestAudioBlob.toString()};` });
-    await script('content/config');
+    await script('content/config'); await script('content/patientContext');
     await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/utils/errorMessages.js', import.meta.url)) });
     await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/services/audioDiagnostics.js', import.meta.url)) }); await script('storage/audioStore'); await script('services/commandProcessor.generated'); await script('services/recordingProcessor'); await script('content/monitoring');
     await page.evaluate(async (clear) => {
@@ -39,8 +39,11 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
       if (clear) for (const row of await EV.AudioStore.getRecentRecordings()) await EV.AudioStore.deleteRecording(row.id);
       EV.analyzeRecordedAudio = async () => ({ valid: true, status: 'unknown' });
       EV.CONFIG = { ...EV.CONFIG, AUTO_SUBMIT: false, REQUEST_TIMEOUT_MS: 40 };
-      EV.captureContext = () => ({}); EV.editorContextFailure = () => null;
+      EV.captureContext = () => ({}); EV.contextIsCurrent = () => true;
       EV.getPatientContext = () => ({ patientName: ' João   Silva ', examName: 'Abdome' });
+      const identity = { patientId: 'patient-1', studyId: 'study-1' };
+      EV.getExamSnapshot = () => ({ identity, examName: EV.getPatientContext().examName });
+      EV.captureExamSnapshot = async () => EV.getExamSnapshot();
       window.calls = 0; window.insertions = 0; window.uploaded = [];
       EV.insertTextIntoEden = async () => { insertions++; };
       EV.ApiClient = { request: async ({ recordingId, path }) => {
@@ -56,6 +59,7 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
         const row = { id: crypto.randomUUID(), createdAt: now, updatedAt: now, status: 'pending', patient: { name: 'João Silva' }, exam: { name: 'Abdome' },
           audio: { blob: new Blob(['binary-audio'], { type: 'audio/webm' }), durationSeconds: 42 }, recording: { startedAt: now, finishedAt: now },
           processing: { retryCount: 0, attemptCount: 0, autoAttempts: 0 }, transcription: { originalText: null, processedText: null }, insertion: { success: false }, ...patch };
+        row.examSnapshot ??= { identity, examName: row.exam.name };
         await EV.AudioStore.saveRecording(row); return row.id;
       };
     }, clear);
@@ -283,11 +287,10 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
   await t.test('paciente diferente ou contexto desconhecido bloqueia inserção', async () => {
     await prepare();
     assert.deepEqual(await page.evaluate(async () => {
-      EdenVoice.getPatientContext = () => ({ patientName: 'Maria Souza', examName: 'Abdome' });
+      EdenVoice.getExamSnapshot = () => ({ identity: { patientId: 'patient-2', studyId: 'study-1' }, examName: 'Abdome' });
       const id = await save(); const row = await EdenVoice.RecordingProcessor.processRecording(id);
-      return [insertions, row.status, row.processing.lastError.code, row.processing.lastError.technical,
-        row.transcription.originalText, EdenVoice.isSameRecordingContext({}, {})];
-    }), [0, 'failed', 'CONTEXT_MISMATCH', { contextReason: 'PATIENT_CHANGED', contextCheck: 'AFTER_TRANSCRIPTION' }, 'original', false]);
+      return [insertions, row.status, row.processing.lastError.code, row.transcription.originalText, row.processing.lastError.technical.reason];
+    }), [0, 'failed', 'CONTEXT_MISMATCH', 'original', 'PATIENT_CHANGED']);
   });
   await t.test('player abre diretamente no contexto da extensão e sobrevive ao refresh', async () => {
     await prepare();

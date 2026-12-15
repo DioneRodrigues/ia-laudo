@@ -223,3 +223,19 @@ test('endpoint IA preserva original, inclui negação sem expansão e persiste c
   assert.deepEqual(saved.clinicalFilter, result.clinicalFilter);
   assert.ok(!JSON.stringify(input).includes('PRIVATE'));
 });
+
+test('endpoint prepara ditado de tireoide com descrição ambígua e medidas segmentadas', async t => {
+  const uploadsDir = await mkdtemp(join(tmpdir(), 'eden-ambiguous-exam-'));
+  const original = 'Lobo direito, 4,1 por 1,7. Por 1,6. Istmo. Chammas 3. TI-RADS 3.';
+  const app = await buildApp({ logger: false, uploadsDir, transcribeAudio: async () => original });
+  t.after(async () => { await app.close(); await rm(uploadsDir, { recursive: true, force: true }); });
+  const examName = 'Tireoide ou escroto com Doppler';
+  const response = await app.inject(upload({ extra: `--eden-test\r\nContent-Disposition: form-data; name="patientContext"\r\n\r\n${JSON.stringify({ examName })}\r\n` }));
+  assert.equal(response.statusCode, 200);
+  const result = response.json();
+  assert.equal(result.exam.name, examName);
+  assert.equal(result.exam.contextId, 'tireoide');
+  assert.equal(result.examResolution.source, 'dictation');
+  assert.ok(result.medicalCommands.some(command => command.id === 'chammas-3'));
+  assert.deepEqual(result.measurements[0].values, [4.1, 1.7, 1.6]);
+});

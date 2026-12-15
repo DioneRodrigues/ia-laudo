@@ -28,6 +28,7 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
     const metadata = sanitizeMonitoring(input);
     if (metadata.recordingId && !log.serverAudio) log.recordingId = metadata.recordingId;
     log.audio = { ...log.audio, ...Object.fromEntries(Object.entries(metadata.audio).filter(([, v]) => v !== undefined)) };
+    if (metadata.examSnapshot && !log.examSnapshot) log.examSnapshot = metadata.examSnapshot;
     if (input?.processing) log.processing = metadata.processing;
     if (input?.insertion) log.insertion = metadata.insertion;
   };
@@ -89,6 +90,10 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
     },
     serverAudio(id, metadata) { const log = get(id); if (log) { log.serverAudio = structuredClone(metadata); log.recordingId = metadata.recordingId; } },
     serverAudioFor(id) { return get(id)?.serverAudio; },
+    setExamContext(id, exam) {
+      const log = get(id);
+      if (log) Object.assign(log.exam, { contextId: exam.contextId, contextLabel: exam.contextLabel, matchedAlias: exam.matchedAlias, resolution: exam.resolution });
+    },
     aiConfiguration(id, metadata) {
       const log = get(id); if (!log) return false;
       log.aiConfiguration = structuredClone(metadata); return true;

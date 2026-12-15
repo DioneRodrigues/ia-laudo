@@ -352,7 +352,7 @@ Eventos sintéticos, sozinhos, não garantem alteração do estado interno. A co
 
 O ditado fica vinculado à URL e ao elemento editor desde o início da gravação. Remoção do editor, troca de URL ou mudança do identificador configurado interrompe o fluxo. Isso também vale enquanto o navegador aguarda permissão do microfone.
 
-**Ponto obrigatório de integração:** verifique como o PACS troca de exame. Se reutilizar o mesmo editor na mesma URL, configure `EXAM_CONTEXT_SELECTOR` apontando para um elemento cujo `textContent` identifique unicamente o exame. Sem isso não é possível distinguir essa troca apenas pelo HTML fornecido. Em frames ou shadow roots, o seletor do documento principal não alcança o editor: é necessário adaptar a integração após inspecionar o DOM real. O MVP não injeta em todos os frames.
+A inserção exige o ID do paciente e um identificador estável do exame. Nas rotas de estudo do PACS, a extensão usa o UUID da rota e consulta o estudo na sessão do usuário quando precisa confirmar o vínculo com o paciente. Em outras rotas, usa os atributos estruturados do paciente e do exame. Se a identidade não puder ser confirmada, o ditado fica disponível no histórico para revisão.
 
 ## Logs e diagnóstico
 

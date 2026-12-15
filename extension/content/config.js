@@ -11,8 +11,6 @@
     EDEN_CONTROL_TIMEOUT_MS: 4000,
     // Preencha somente se o DOM real tiver mais de um editor visível.
     EDITOR_CONTAINER_SELECTOR: "",
-    // Opcional: seletor de um elemento cujo texto identifica o exame atual.
-    EXAM_CONTEXT_SELECTOR: "",
   });
   globalThis.EdenVoice ||= { CONFIG };
   globalThis.EdenVoice.AUDIO_RETENTION ||= Object.freeze({

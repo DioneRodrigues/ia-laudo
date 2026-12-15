@@ -3,21 +3,20 @@ import { segmentTranscription, buildFilteredText } from './clinicalSegmenter.js'
 import { detectMeasurements } from './measurementDetector.js';
 import { detectMedicalCommands } from './medicalCommandDetector.js';
 import { filterClinicalDictation } from './clinicalDictationFilter.js';
-import { parseMeasurements, renderMeasurements } from './measurementParser.js';
+import { parseMeasurements, renderMeasurements, joinMeasurementContinuation } from './measurementParser.js';
 import { calculateMeasurements } from './measurementCalculator.js';
 import { resolveExamContext } from '../config/examCatalog.js';
 export function prepareClinicalDictation(originalText, context = {}, logger = console, options = {}) {
-  const examContext = context.examContext || resolveExamContext(context.examName).id;
+  const examContext = context.resolvedExam ? context.resolvedExam.id : context.examContext || resolveExamContext(context.examName).id;
   const originalSegments = segmentTranscription(originalText);
   const systemCommands = detectSystemCommands(originalText, originalSegments);
   const filterDetails = {};
-  let filteredText = originalText;
+  let filteredText = originalText, measurementInput = originalText;
   try {
     logger.info('[Eden Voice] Filtrando fala clínica');
     const detection = detectMedicalCommands(originalText, { ...context, examContext });
     filterDetails.commandCandidates = detection.commands;
     if (options.classification) {
-
       // Validate before applying deterministic protection; ignore all model text by construction.
       buildFilteredText(originalSegments, options.classification);
       filterDetails.segments = originalSegments.map(segment => {
@@ -31,15 +30,27 @@ export function prepareClinicalDictation(originalText, context = {}, logger = co
         return { ...segment, role: 'unknown', intent: includeInReport ? 'report' : decision.reason,
           reason, includeInReport, systemCommandCandidates, commandCandidates, protectedCommands };
       });
-      filteredText = buildFilteredText(originalSegments, { segments: filterDetails.segments.map(s => ({ id: s.id, include: s.includeInReport, reason: s.reason })) });
-      filterDetails.filteredText = filteredText;
-      filterDetails.includedSegments = filterDetails.segments.filter(s => s.includeInReport).length;
-      filterDetails.ignoredSegments = filterDetails.segments.length - filterDetails.includedSegments;
     } else {
       const measurementHints = detectMeasurements(originalText, { ...context, examContext });
       filterDetails.measurementHints = measurementHints;
       ({ filteredText } = filterClinicalDictation(originalText, { ...context, examContext, systemCommands, protectedCommands: detection.commands, measurementHints }, filterDetails));
     }
+    const segments = filterDetails.segments;
+    const measurementContext = { examContext };
+    const measurementParts = [];
+    for (const [index, segment] of segments.entries()) {
+      const previous = segments[index - 1];
+      const joined = previous?.includeInReport && joinMeasurementContinuation(previous.text, segment.text, measurementContext);
+      if (joined) {
+        if (!segment.includeInReport) Object.assign(segment, { includeInReport: true, reason: 'clinical_measurement' });
+        measurementParts[measurementParts.length - 1] = joined;
+      } else if (segment.includeInReport) measurementParts.push(segment.text);
+    }
+    filteredText = segments.filter(segment => segment.includeInReport).map(segment => segment.text).join(' ');
+    filterDetails.filteredText = filteredText;
+    filterDetails.includedSegments = segments.filter(segment => segment.includeInReport).length;
+    filterDetails.ignoredSegments = segments.length - filterDetails.includedSegments;
+    measurementInput = measurementParts.join(' ');
     logger.info(`[Eden Voice] Segmentos incluídos: ${filterDetails.includedSegments}`);
     logger.info(`[Eden Voice] Segmentos ignorados: ${filterDetails.ignoredSegments}`);
   } catch {
@@ -49,9 +60,9 @@ export function prepareClinicalDictation(originalText, context = {}, logger = co
   }
   let text = filteredText, measurements = [];
   try {
-    const measurementInput = consumeSystemCommands(filteredText);
+    measurementInput = consumeSystemCommands(measurementInput);
     const calculateVolume = systemCommands.some(c => c.action === 'calculate_volume');
-    measurements = calculateMeasurements(parseMeasurements(measurementInput, { examContext, calculateVolume }), examContext, { calculateVolume });
+    measurements = calculateMeasurements(parseMeasurements(measurementInput, { examContext, calculateVolume, joinContinuations: false }), examContext, { calculateVolume });
     text = renderMeasurements(measurementInput, measurements);
     for (const command of systemCommands) {
       command.executed = command.action === 'calculate_volume' && measurements.some(m => m.volume !== undefined);

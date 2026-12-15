@@ -13,6 +13,7 @@ test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros',
   store.addTranscript(id, { clinicalFilter: { mode: 'ai' }, filterDetails: { segments: [{ text: 'Rim direito.', includeInReport: true, reason: 'report' }, { text: 'Vamos lá.', includeInReport: false, reason: 'conversation' }] },
     measurements: [{ structure: 'rim_direito', values: [11,4.3,4.8], axes: { longitudinal: 11, anteroposterior: 4.3, transverse: 4.8 }, unit: 'cm', volume: 118.7, volumeUnit: 'cm³' }, { structure: 'lobo_direito_tireoide', values: [4.5,3.2,1], unit: 'cm' }],
     systemCommands: [{ id: 'calculate-volume', label: 'Calcular volume', detectedText: 'Calcular o volume', action: 'calculate_volume', executed: true }],
+    finalText: 'Texto processado para revisão.',
     commands: [{ id: 'teste', label: 'Siliconoma', alias: 'siliconeoma', detectedText: 'siliconeoma', replacement: 'Substituição de teste', negated: false, execute: true }] });
   let logs = store.list(); logs[0].processing = { attemptCount: 2, checkpoints: [{ stage: 'capture', status: 'success' }, { stage: 'storage', status: 'success' }, { stage: 'audio_validation', status: 'success' }, { stage: 'transcription', status: 'failed', code: 'BACKEND_502' }] };
   logs[0].error = { code: 'BACKEND_502', stage: 'transcription', technical: { httpStatus: 502 } };
@@ -29,6 +30,12 @@ test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros',
   const panel = page.locator('.detail-panel');
   let text = await panel.textContent();
   for (const expected of ['IA (ai)', 'INCLUÍDO', 'IGNORADO', 'Rim direito.', 'Vamos lá.', 'siliconeoma', 'Substituição de teste', '118,7', 'contexto, unidade ou dimensões não elegíveis', 'Comandos do sistema', 'Calcular volume', 'Expressão detectada: "Calcular o volume"', 'Ação: calculate_volume', 'Executado: Sim', 'Longitudinal: 11', 'Ântero-posterior: 4,3', 'Transversal: 4,8', 'BACKEND_502', '502']) assert.ok(text.includes(expected), expected);
+  assert.equal(await panel.getByText('Texto final preparado', { exact: true }).count(), 1);
+  assert.equal(await panel.getByText('Texto final inserido no Eden', { exact: true }).count(), 0);
+  logs[0].insertion = { success: true };
+  await page.reload();
+  await page.getByRole('button', { name: 'Detalhes' }).click();
+  await panel.getByText('Texto final inserido no Eden', { exact: true }).waitFor();
   const steps = await panel.locator('ol').first().textContent();
   assert.ok(steps.indexOf('Áudio capturado') < steps.indexOf('Áudio persistido'));
   assert.ok(steps.indexOf('Validação do áudio') < steps.indexOf('Transcrição'));

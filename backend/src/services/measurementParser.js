@@ -9,12 +9,33 @@ export function normalizeMeasurementNumbers(text) {
 const number = '\\d+(?:\\.\\d+)?';
 const axis = '(longitudinal|antero[ -]?posterior|ap|transversal|transverso)';
 const unit = '(mm|cm|milimetros?|centimetros?)';
+const doppler = /\b(?:ir|ip|velocidade|indice de resistencia|cm\s*\/\s*s)\b/u;
+const pair = new RegExp(`\\b${number}\\s*(?:x|por|vezes|×)\\s*${number}$`, 'u');
+const continuation = new RegExp(`^(?:por|x|vezes|×)\\s*${number}(?:\\s*${unit})?[.]?$`, 'u');
+export function joinMeasurementContinuation(previous, next, context) {
+  const start = normalizeMeasurementNumbers(previous || '').replace(/[.]$/u, '');
+  const end = normalizeMeasurementNumbers(next || '');
+  if (!continuation.test(end) || !pair.test(start) || doppler.test(start)
+    || [...start.matchAll(new RegExp(number, 'gu'))].length !== 2) return null;
+  const hint = detectMeasurementSegment(previous, context);
+  if (!hint.strongEvidence || !hint.structure || hint.values.length !== 2) return null;
+  const rule = MEASUREMENT_RULES[hint.structure.replace(/_(direito|esquerdo)$/, '')];
+  if (rule?.competingTarget?.test(start)) return null;
+  return `${previous.replace(/[.]$/u, '')} ${next}`;
+}
 const axisName = (s) => /^(ap|antero)/.test(s) ? 'anteroposterior' : /^trans/.test(s) ? 'transverse' : 'longitudinal';
 export function parseMeasurements(text, context = {}, details = {}) {
   const measurements = [];
   const sentences = splitDictation(text);
+  if (context.joinContinuations !== false) {
+    for (let index = 1; index < sentences.length; index++) {
+      const joined = joinMeasurementContinuation(sentences[index - 1], sentences[index], context);
+      if (joined) sentences.splice(index - 1, 2, joined);
+    }
+  }
   for (const [index, sentence] of sentences.entries()) {
     let s = normalizeMeasurementNumbers(sentence);
+    if (doppler.test(s)) continue;
     if (!/\b(rim|coledoco)\b/.test(s) && /^\d/.test(s)) {
       const previous = normalizeClinical(sentences[index - 1] || '');
       if (/^(rim(?: direito| esquerdo)?|coledoco)[.:]?$/u.test(previous)) s += ` ${previous}`;
@@ -27,7 +48,7 @@ export function parseMeasurements(text, context = {}, details = {}) {
     const units = [...s.matchAll(new RegExp(`\\b${unit}\\b`, 'g'))].map((m) => /^(mm|mili)/.test(m[1]) ? 'mm' : 'cm');
     const resolvedUnit = new Set(units).size === 1 ? units[0] : !units.length && (!rule?.requiresCommand || context.calculateVolume) && rule?.exams.includes(context.examContext) ? rule.defaultUnit : null;
     const axesMatches = [...s.matchAll(new RegExp(`(${number})\\s*(?:${unit}\\s*)?${axis}\\b`, 'g'))];
-    const triple = s.match(new RegExp(`(${number})\\s*(?:x|por|vezes)\\s*(${number})(?:\\s*(?:x|por|vezes)\\s*(${number}))?\\b`));
+    const triple = s.match(new RegExp(`(${number})\\s*(?:x|por|vezes|×)\\s*(${number})(?:\\s*(?:x|por|vezes|×)\\s*(${number}))?\\b`));
     let values, axes;
     if (axesMatches.length) {
       axes = Object.fromEntries(axesMatches.map((m) => [axisName(m[3]), Number(m[1])]));
@@ -55,7 +76,7 @@ export function renderMeasurements(text, measurements) {
     if (m.ambiguous) continue;
     const rawNumber = `(?:\\d+(?:[.,]\\d+)?|zero|um|uma|dois|duas|três|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)`;
     const spoken = `${rawNumber}(?:\\s+v[íi]rgula\\s+${rawNumber})?`;
-    let normalized = m.sourceText.replace(new RegExp(`\\b${spoken}\\s+(?:por|vezes|x)\\s+${spoken}(?:\\s+(?:por|vezes|x)\\s+${spoken})?`, 'gi'), (match) => normalizeMeasurementNumbers(match).replace(/\s+(por|vezes|x)\s+/g, ' x ').replace(/(\d)\.(\d)/g, '$1,$2'));
+    let normalized = m.sourceText.replace(new RegExp(`\\b${spoken}\\s+(?:por|vezes|x|×)\\s+${spoken}(?:\\s+(?:por|vezes|x|×)\\s+${spoken})?`, 'gi'), (match) => normalizeMeasurementNumbers(match).replace(/\s+(por|vezes|x|×)\s+/g, ' x ').replace(/(\d)\.(\d)/g, '$1,$2'));
     normalized = normalized.replace(/(\d)\.(\d)/g, '$1,$2');
     if (m.volume === undefined) { output = output.replace(m.sourceText, normalized); continue; }
     if (m.structure?.startsWith('lobo_') && /^lobo (?:direito|esquerdo)[\s,:]*[\d\s.,x]+(?:cm|mm)?[.!]?$/i.test(normalized.trim())) {

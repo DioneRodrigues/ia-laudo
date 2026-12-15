@@ -89,7 +89,26 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/services/commandProcessor.generated.js', import.meta.url)) });
     await page.addScriptTag({ path: fileURLToPath(new URL('../../extension/services/recordingProcessor.js', import.meta.url)) });
     if (controller) {
-      await page.evaluate(() => { const read = EdenVoice.getPatientContext; EdenVoice.getPatientContext = () => { const ctx = read(); return { ...ctx, patientName: ctx.patientName || 'Paciente não identificado', examName: ctx.examName || 'Exame de teste' }; }; });
+      await page.evaluate(() => {
+        const header = document.createElement('div');
+        header.dataset.studyId = 'study-1';
+        header.dataset.patientId = 'patient-1';
+        header.dataset.testid = 'study-reason-trigger';
+        document.body.append(header);
+        const read = EdenVoice.getPatientContext; EdenVoice.getPatientContext = () => { const ctx = read(); return { ...ctx, patientName: ctx.patientName || 'Paciente não identificado', examName: ctx.examName || 'Exame de teste' }; }; });
+      await page.evaluate(() => {
+        const snapshot = EdenVoice.getExamSnapshot;
+        EdenVoice.getExamSnapshot = verified => {
+          const headers = document.querySelectorAll('[data-testid="study-reason-trigger"]');
+          if (headers.length > 1) {
+            const fallback = headers[0];
+            headers[1].dataset.studyId ||= fallback.dataset.studyId;
+            headers[1].dataset.patientId ||= fallback.dataset.patientId;
+            fallback.remove();
+          }
+          return snapshot(verified);
+        };
+      });
       for (const name of ['recorder', 'edenControls', 'ui', 'content']) await script(name);
       await page.addStyleTag({ path: fileURLToPath(new URL('../../extension/styles/content.css', import.meta.url)) });
     }
@@ -402,7 +421,11 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.waitForTimeout(550);
     await page.getByRole('button', { name: 'Finalizar' }).click();
     const before = await page.evaluate(() => testEditor.getText());
-    await page.evaluate(() => { document.querySelector('[data-testid="study-reason-trigger"]').textContent = 'Transvaginal'; });
+    await page.evaluate(() => {
+      const exam = document.querySelector('[data-testid="study-reason-trigger"]');
+      exam.textContent = 'Transvaginal';
+      exam.dataset.studyId = 'study-2';
+    });
     await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
     await page.getByRole('alert').waitFor();
     assert.equal(await page.evaluate(() => testEditor.getText()), before);
@@ -411,7 +434,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     assert.equal(log.exam.name, 'Mama');
     assert.equal(log.transcription.originalText, transcript);
     assert.equal(log.error.code, 'CONTEXT_MISMATCH');
-    assert.deepEqual(log.error.technical, { contextReason: 'EXAM_CHANGED', contextCheck: 'AFTER_TRANSCRIPTION' });
+    assert.deepEqual(log.error.technical, { reason: 'STUDY_CHANGED', contextReason: 'STUDY_CHANGED', contextCheck: 'AFTER_TRANSCRIPTION' });
   });
   await t.test('falha na inserção salva transcrição e erro com stage eden-editor', async () => {
     await prepare(true);
@@ -600,9 +623,9 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
   });
   await t.test('inserção modifica o estado interno e permite edição posterior', async () => {
     await prepare();
-    await page.evaluate(() => EdenVoice.insertTextIntoEden('Primeiro texto.'));
+    await page.evaluate(() => EdenVoice.insertTextIntoEden('Primeiro texto.', EdenVoice.captureContext(), () => true));
     assert.equal(await page.evaluate(() => testEditor.getText()), 'Primeiro texto.');
-    await page.evaluate(() => EdenVoice.insertTextIntoEden('Segundo texto.'));
+    await page.evaluate(() => EdenVoice.insertTextIntoEden('Segundo texto.', EdenVoice.captureContext(), () => true));
     assert.equal(await page.evaluate(() => testEditor.getText()), 'Segundo texto.');
     await page.keyboard.type(' Continuacao.');
     assert.ok((await page.evaluate(() => testEditor.getText())).endsWith('Segundo texto. Continuacao.'));
@@ -610,7 +633,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
   await t.test('fallback paste atualiza o documento ProseMirror', async () => {
     await prepare();
     await page.evaluate(() => { document.execCommand = () => false; testEditor.commands.setContent('<p>Existente.</p>'); });
-    const result = await page.evaluate(() => EdenVoice.insertTextIntoEden('Novo texto.'));
+    const result = await page.evaluate(() => EdenVoice.insertTextIntoEden('Novo texto.', EdenVoice.captureContext(), () => true));
     assert.equal(result.method, 'ClipboardEvent(paste)');
     assert.equal(await page.evaluate(() => testEditor.getText()), 'Novo texto.');
   });
@@ -621,13 +644,13 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
       const exec = document.execCommand.bind(document);
       document.execCommand = (command, ...args) => command === 'insertLineBreak' ? false : exec(command, ...args);
     });
-    await assert.rejects(page.evaluate(() => EdenVoice.insertTextIntoEden('Linha um.\nLinha dois.')), /confirmar a inserção completa/);
+    await assert.rejects(page.evaluate(() => EdenVoice.insertTextIntoEden('Linha um.\nLinha dois.', EdenVoice.captureContext(), () => true)), /confirmar a inserção completa/);
     assert.equal(await page.evaluate(() => testEditor.getText().trim()), 'Linha um.');
   });
   await t.test('substituição por texto idêntico não duplica nem falha', async () => {
     await prepare();
     await page.evaluate(() => testEditor.commands.setContent('<p>Mesmo texto.</p>'));
-    assert.equal((await page.evaluate(() => EdenVoice.insertTextIntoEden('Mesmo texto.'))).method, 'unchanged');
+    assert.equal((await page.evaluate(() => EdenVoice.insertTextIntoEden('Mesmo texto.', EdenVoice.captureContext(), () => true))).method, 'unchanged');
     assert.equal(await page.evaluate(() => testEditor.getText()), 'Mesmo texto.');
   });
   await t.test('ambos os métodos recusados preservam texto anterior', async () => {
@@ -637,16 +660,16 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
       document.execCommand = () => false;
       document.querySelector('.tiptap').addEventListener('paste', (event) => event.stopImmediatePropagation(), true);
     });
-    await assert.rejects(page.evaluate(() => EdenVoice.insertTextIntoEden('Novo texto.')), /recusou a inserção/);
+    await assert.rejects(page.evaluate(() => EdenVoice.insertTextIntoEden('Novo texto.', EdenVoice.captureContext(), () => true)), /recusou a inserção/);
     assert.equal(await page.evaluate(() => testEditor.getText()), 'Texto anterior.');
   });
   await t.test('não interpreta HTML nem escolhe entre dois editores', async () => {
     await prepare();
-    await page.evaluate(() => EdenVoice.insertTextIntoEden('<img src=x onerror=alert(1)>'));
+    await page.evaluate(() => EdenVoice.insertTextIntoEden('<img src=x onerror=alert(1)>', EdenVoice.captureContext(), () => true));
     assert.equal(await page.locator('.tiptap img').count(), 0);
     assert.equal(await page.evaluate(() => testEditor.getText()), '<img src=x onerror=alert(1)>');
     await page.evaluate(() => document.body.append(document.querySelector('.tiptap').cloneNode(true)));
-    await assert.rejects(page.evaluate(() => EdenVoice.insertTextIntoEden('Não inserir')), /Mais de um editor/);
+    await assert.rejects(page.evaluate(() => EdenVoice.insertTextIntoEden('Não inserir', EdenVoice.captureContext(), () => true)), /Mais de um editor/);
   });
   await t.test('grava, fecha tracks, reproduz, envia multipart e insere', async () => {
     await prepare(true);
