@@ -108,7 +108,8 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
       log.systemCommands = systemCommands || [];
       log.measurements = (measurements || []).map(m => {
         const rule = MEASUREMENT_RULES[m.structure?.replace(/_(direito|esquerdo)$/, '')];
-        return { ...m, calculation: { calculated: Number.isFinite(m.volume), formula: rule?.formula || null, factor: rule?.factor ?? null,
+        return { ...m, calculation: { calculated: m.volumeSource !== 'physician_dictated' && Number.isFinite(m.volume), source: m.volumeSource,
+          providedVolume: m.providedVolume, calculatedReferenceVolume: m.calculatedReferenceVolume, difference: m.difference, formula: rule?.formula || null, factor: rule?.factor ?? null,
           inputValues: m.values, inputUnit: m.unit, result: m.volume ?? null, unit: m.volumeUnit || null,
           reason: Number.isFinite(m.volume) ? null : !rule?.calculateVolume ? 'regra não habilitada' : m.values?.length !== 3 ? 'dimensões insuficientes' : 'contexto, unidade ou dimensões não elegíveis' } };
       });

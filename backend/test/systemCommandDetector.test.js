@@ -61,3 +61,14 @@ test('transcrição real preserva istmo e calcula os dois lobos', () => {
   assert.match(result.text, /Istmo, 1,0/);
   assert.doesNotMatch(result.text, /Calcular|Chega mais|olhar pro alto/);
 });
+
+test('volume total não aciona cálculo individual sem regra explícita', () => {
+  assert.deepEqual(detectSystemCommands('Calcular o volume total da tireoide.'), []);
+});
+
+test('repetição do comando consome as duas expressões e executa um cálculo', () => {
+  const result = prepareClinicalDictation('Istmo 2,3 por 1,6 por 0,2. Calcula volume. Calcular o volume da tireoide.', context, logger);
+  assert.equal(result.measurements[0].volume, 0.38);
+  assert.deepEqual(result.systemCommands.map(command => [command.executed, command.consumed]), [[true, true], [false, true]]);
+  assert.equal([...result.text.matchAll(/Volume:/g)].length, 1);
+});

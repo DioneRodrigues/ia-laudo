@@ -112,3 +112,146 @@ test('a hora da localização nunca vira a dimensão que falta', () => {
   assert.equal(result.filterDetails.measurementError, 'MEASUREMENT_REVIEW_REQUIRED');
   assert.deepEqual(result.measurements, []);
 });
+
+const thyroid = { examContext: 'tireoide' };
+const right = 'Lobo direito 4,4 por 1,1 por 1,7';
+const left = 'Lobo esquerdo 4,2 por 1,0 por 1,7';
+const isthmus = 'Istmo medindo 2,3 cm, 1,6 cm, 0,2 cm';
+const command = 'Calcula o volume da tireoide.';
+const prepareThyroid = (text, options) => prepareClinicalDictation(text, thyroid, silent, options);
+const thyroidVolumes = result => result.measurements.map(m => [m.structure, m.volume, m.volumeSource]);
+
+test('tireoide calcula os três volumes ausentes, inclusive o istmo', () => {
+  const result = prepareThyroid(`${right}. ${left}. ${isthmus}. ${command}`);
+  assert.deepEqual(thyroidVolumes(result), [
+    ['lobo_direito_tireoide', 4.3, 'calculated'],
+    ['lobo_esquerdo_tireoide', 3.73, 'calculated'],
+    ['istmo_tireoide', 0.38, 'calculated'],
+  ]);
+  assert.deepEqual(result.measurements[2].values, [2.3, 1.6, 0.2]);
+  assert.equal(result.systemCommands[0].executed, true);
+  assert.equal(result.systemCommands[0].consumed, true);
+  assert.doesNotMatch(result.text, /calcula|da tireoide|volume total/i);
+});
+
+test('reproduz a gravação segmentada com comando no fim da frase do istmo', () => {
+  const input = ['Lobo direito, medindo 4,4 centímetros.', 'Um ponto um, 1,7 centímetro.',
+    'Lobo esquerdo, 4,2 centímetros.', '1,0, 1,7 centímetro.',
+    'Istmo medindo 2,3 cm, 1,6 cm, 0,2 cm e calcula o volume do tireoide.'];
+  const classification = { segments: input.map((_, id) => ({ id, include: false, reason: 'unknown' })) };
+  for (const options of [{}, { classification }]) {
+    const result = prepareThyroid(input.join('\n'), options);
+    assert.deepEqual(result.measurements.map(m => m.values), [[4.4, 1.1, 1.7], [4.2, 1, 1.7], [2.3, 1.6, 0.2]]);
+    assert.deepEqual(result.measurements.map(m => m.volume), [4.3, 3.73, 0.38]);
+    assert.match(result.text, /Istmo medindo 2,3 cm, 1,6 cm, 0,2 cm\./);
+    assert.doesNotMatch(result.text, / e (?:do|calcula)|do tireoide/i);
+    assert.equal(result.filterDetails.measurementEvents.filter(e => e.code === 'MEASUREMENT_CONTINUATION').length, 2);
+  }
+});
+
+test('última dimensão pode começar com por em segmento adjacente', () => {
+  const result = prepareThyroid(`Lobo direito 4,1 por 1,7. Por 1,6. ${command}`);
+  assert.deepEqual(result.measurements[0].values, [4.1, 1.7, 1.6]);
+  assert.equal(result.measurements[0].volume, 5.83);
+});
+
+test('volume ditado tem prioridade com discrepância e os demais são calculados', () => {
+  const result = prepareThyroid(`${right}, volume 3,8 centímetros cúbicos. ${left}. ${isthmus}. ${command}`);
+  const [provided, ...computed] = result.measurements;
+  assert.deepEqual(provided.volumeDetails, { value: 3.8, unit: 'cm³', source: 'physician_dictated' });
+  assert.equal(provided.providedVolume, 3.8);
+  assert.equal(provided.calculatedReferenceVolume, 4.3);
+  assert.equal(provided.difference, -0.5);
+  assert.deepEqual(provided.values, [4.4, 1.1, 1.7]);
+  assert.deepEqual(computed.map(m => m.volumeSource), ['calculated', 'calculated']);
+  assert.match(result.text, /volume 3,8 centímetros cúbicos/);
+  assert.equal([...result.text.matchAll(/\bvolume\b/gi)].length, 3);
+});
+
+test('volume no segmento seguinte e unidades cúbicas ficam vinculados ao lobo ativo', () => {
+  for (const unit of ['cm³', 'cm3', 'centímetros cúbicos', 'ml', 'mL', '']) {
+    const result = prepareThyroid(`${right}. Volume 4,3${unit ? ` ${unit}` : ''}. ${command}`);
+    assert.deepEqual(result.measurements[0].values, [4.4, 1.1, 1.7]);
+    assert.equal(result.measurements[0].volume, 4.3);
+    assert.equal(result.measurements[0].volumeUnit, /ml/i.test(unit) ? 'mL' : 'cm³');
+    assert.equal(result.measurements[0].volumeSource, 'physician_dictated');
+    assert.equal(result.systemCommands[0].executed, false);
+  }
+});
+
+test('todos os volumes já ditados são preservados e o comando é apenas consumido', () => {
+  const report = 'Lobo direito volume 4,3. Lobo esquerdo volume 3,7. Istmo volume 0,4.';
+  const result = prepareThyroid(`${report} ${command}`);
+  assert.equal(result.text, report);
+  assert.deepEqual(result.measurements.map(m => m.volume), [4.3, 3.7, 0.4]);
+  assert.ok(result.measurements.every(m => m.volumeSource === 'physician_dictated' && m.values.length === 0));
+  assert.equal(result.systemCommands[0].executed, false);
+  assert.equal(result.filterDetails.measurementEvents.filter(e => e.code === 'VOLUME_CALCULATION_SKIPPED_ALREADY_PROVIDED').length, 3);
+});
+
+test('nova estrutura, Doppler, conclusão e comandos encerram continuidade', () => {
+  for (const interruption of ['Lobo esquerdo.', 'Lobo direito PS 10,2 e R 0,67.', 'PSV 10,2 e EDV 0,67.',
+    'ED 5,1. RI 0,67.', 'Fluxo 4,1 por 1,7.', 'Conclusão normal.', 'Calcula o volume.']) {
+    const result = prepareThyroid(`Lobo direito 4,4 por 1,1. ${interruption} Por 1,7. ${command}`);
+    assert.deepEqual(result.measurements.map(m => m.values), [[4.4, 1.1]]);
+    assert.equal(result.measurements[0].volume, undefined);
+    assert.ok(result.filterDetails.measurementEvents.some(e => e.code === 'VOLUME_CALCULATION_SKIPPED_INSUFFICIENT_DIMENSIONS'));
+    if (/PS|ED|Fluxo/.test(interruption)) assert.ok(result.filterDetails.measurementEvents.some(e => e.code === 'MEASUREMENT_DOPPLER_EXCLUDED'));
+  }
+});
+
+test('sem comando, dimensões permanecem disponíveis e só o volume médico é reconhecido', () => {
+  const result = prepareThyroid(`${right}. ${left}, volume 3,7. ${isthmus}.`);
+  assert.deepEqual(result.measurements.map(m => m.volume), [undefined, 3.7, undefined]);
+});
+
+test('repetição da estrutura calcula uma vez e dimensões conflitantes não são combinadas', () => {
+  const repeated = prepareThyroid(`${right}. ${right}. ${command}`);
+  assert.equal([...repeated.text.matchAll(/Volume:/g)].length, 1);
+  const conflicting = prepareThyroid(`${right}. Lobo direito 4,2 por 1,0 por 1,7. ${command}`);
+  assert.ok(conflicting.measurements.every(m => m.volume === undefined));
+  const laterVolume = prepareThyroid(`${right}. Lobo direito volume 3,5. ${command}`);
+  assert.equal(laterVolume.measurements[0].volume, 3.5);
+  assert.equal(laterVolume.measurements[0].volumeSource, 'physician_dictated');
+  assert.equal([...laterVolume.text.matchAll(/\bvolume\b/gi)].length, 1);
+});
+
+test('a continuação não mistura unidades e horários ou classificações não completam eixos', () => {
+  for (const suffix of ['Por 1,7 mm.', 'Às 2 horas da mama direita.', 'TI-RADS 3.', 'Chammas 2.', 'Idade 50 anos.']) {
+    const result = prepareThyroid(`Lobo direito 4,4 por 1,1 cm. ${suffix} ${command}`);
+    assert.deepEqual(result.measurements[0].values, [4.4, 1.1]);
+    assert.equal(result.measurements[0].volume, undefined);
+  }
+  assert.equal(prepareThyroid(`Lobo direito 44 mm por 11 mm por 17 mm. ${command}`).measurements[0].volume, 4.3);
+});
+
+test('volume precedido por conjunção não entra nas dimensões', () => {
+  const result = prepareThyroid(`${right} e volume 4,3 mL. ${command}`);
+  assert.deepEqual(result.measurements[0].values, [4.4, 1.1, 1.7]);
+  assert.equal(result.measurements[0].volumeSource, 'physician_dictated');
+  assert.equal(result.measurements[0].volumeUnit, 'mL');
+});
+
+test('o estado de tireoide não converte uma ordem ao paciente em estrutura mensurável', () => {
+  const result = prepareThyroid(`Abaixa esse braço, lobo direito 4,4 por 1,1 por 1,7. ${command}`);
+  assert.equal(result.text, '');
+  assert.deepEqual(result.measurements, []);
+});
+
+test('auditoria preserva origem, volume de referência e discrepância após callback', async () => {
+  const { sanitizePipeline } = await import('../src/services/monitoringMetadata.js');
+  const result = prepareThyroid(`${right}, volume 4,1. ${command}`);
+  const saved = sanitizePipeline({ ...result, finalText: result.text });
+  assert.equal(saved.measurements[0].volumeSource, 'physician_dictated');
+  assert.equal(saved.measurements[0].providedVolume, 4.1);
+  assert.equal(saved.measurements[0].calculatedReferenceVolume, 4.3);
+  assert.equal(saved.measurements[0].difference, -0.2);
+  assert.ok(saved.filterDetails.measurementEvents.some(e => e.code === 'VOLUME_PROVIDED'));
+  assert.equal(saved.systemCommands[0].consumed, true);
+});
+
+test('descrição de fluxo sem parâmetros mantém a medida renal já suportada', () => {
+  const result = prepareClinicalDictation('Rim direito 11 por 4,3 por 4,8 cm com fluxo normal.', context, silent);
+  assert.deepEqual(result.measurements[0].values, [11, 4.3, 4.8]);
+  assert.equal(result.measurements[0].volume, 118.7);
+});

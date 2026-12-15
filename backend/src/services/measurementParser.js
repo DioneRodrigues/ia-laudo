@@ -1,15 +1,18 @@
 import { detectMeasurementSegment } from './measurementDetector.js';
-import { DICTATION_PATTERNS as P, MEASUREMENT_RULES, normalizeClinical } from '../config/clinicalDictation.js';
-import { splitDictation } from './clinicalText.js';
+import { DICTATION_PATTERNS as P, MEASUREMENT_RULES, normalizeClinical, PATIENT_MOVEMENT } from '../config/clinicalDictation.js';
+import { MEASUREMENT_STRUCTURES, MEASUREMENT_SIGNALS } from '../config/measurementDetection.js';
+import { consumeSystemCommands, detectSystemCommands } from './systemCommandDetector.js';
+import { splitDictation, stripTrailingFillers } from './clinicalText.js';
 const words = { zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20 };
 export function normalizeMeasurementNumbers(text) {
   return normalizeClinical(text).replace(new RegExp(`\\b(${Object.keys(words).join('|')})\\b`, 'g'), (w) => words[w])
-    .replace(/(\d+)\s+virgula\s+(\d+)/g, '$1.$2').replace(/(\d),(\d)/g, '$1.$2');
+    .replace(/(\d+)\s+(?:virgula|ponto)\s+(\d+)/g, '$1.$2').replace(/(\d),(\d)/g, '$1.$2');
 }
 const number = '\\d+(?:\\.\\d+)?';
 const axis = '(longitudinal|antero[ -]?posterior|ap|transversal|transverso)';
 const unit = '(mm|cm|milimetros?|centimetros?)';
 const doppler = /\b(?:ir|ip|velocidade|indice de resistencia|cm\s*\/\s*s)\b/u;
+const thyroidDoppler = /\b(?:ps|psv|ed|edv|ir|ri|r|ip|velocidade|fluxo|indice de resistencia|cm\s*\/\s*s)\b/u;
 const pair = new RegExp(`\\b${number}\\s*(?:x|por|vezes|×)\\s*${number}$`, 'u');
 const continuation = new RegExp(`^(?:por|x|vezes|×)\\s*${number}(?:\\s*${unit})?[.]?$`, 'u');
 export function joinMeasurementContinuation(previous, next, context) {
@@ -40,9 +43,102 @@ export function detectBreastClockMeasurement(text, examContext) {
   return null;
 }
 const axisName = (s) => /^(ap|antero)/.test(s) ? 'anteroposterior' : /^trans/.test(s) ? 'transverse' : 'longitudinal';
+const dimensionToken = `(${number})(?:\\s*${unit}\\b)?`;
+const dimensionList = new RegExp(`^${dimensionToken}(?:\\s*(?:(?:por|x|vezes|×)\\s*|,\\s+)${dimensionToken}){0,2}$`, 'u');
+const providedVolumePattern = new RegExp(`(?:^|[,;\\s])volume(?:\\s+(?:de|medindo))?\\s*[:=]?\\s*(${number})(?:\\s*(cm³|cm3|centimetros? cubicos?|ml))?$`, 'u');
+const dimensionValues = new RegExp(dimensionToken, 'gu');
+const leadingConnector = /^(?:por|x|vezes|×)\s*/u;
+const incompatible = /\b(?:horas?|idade|anos?|ti[ -]?rads|chammas|conclusao|total|nodulo|cisto|lesao|massa)\b/u;
+
+export function collectThyroidMeasurements(segments, { calculateVolume = false } = {}, events = []) {
+  const entries = [];
+  let active;
+  function close() {
+    if (!active) return;
+    const { values, providedVolume, units, ...measurement } = active;
+    events.push({ code: 'MEASUREMENT_STRUCTURE_COMPLETED', structure: active.structure, segmentIndex: active.lastSegmentIndex });
+    if (values.length > 1 || (values.length === 1 && units.size) || providedVolume !== undefined) {
+      entries.push({ ...measurement, values, providedVolume, sourceText: active.segmentIndexes.map(i => segments[i].text).join(' '), type: !values.length ? 'volume' : values.length === 1 ? 'linear' : `dimensions${values.length}d`,
+        unit: units.size === 1 ? [...units][0] : values.length && !units.size && calculateVolume ? 'cm' : null,
+        ambiguous: units.size > 1, ...(values.length === 1 ? { value: values[0] } : {}),
+        suspiciousValue: !units.size && values.some(value => value > MEASUREMENT_SIGNALS.unitlessThyroidReviewThreshold) });
+    }
+    active = undefined;
+  }
+  for (const [index, segment] of segments.entries()) {
+    const hasCommand = detectSystemCommands(segment.text).length > 0;
+    const text = hasCommand ? consumeSystemCommands(segment.text) : segment.text;
+    let value = normalizeMeasurementNumbers(stripTrailingFillers(text)).replace(/[.!?;]+$/u, '').trim();
+    const dopplerMatch = value.match(thyroidDoppler);
+    if (dopplerMatch) {
+      events.push({ code: 'MEASUREMENT_DOPPLER_EXCLUDED', segmentIndex: index });
+      value = value.slice(0, dopplerMatch.index).replace(/(?:[,;]|\be)\s*$/u, '').trim();
+    }
+    const structures = MEASUREMENT_STRUCTURES.tireoide.filter(({ pattern }) => pattern.test(value));
+    const medicalCommand = segment.commandCandidates?.length || segment.protectedCommands?.length;
+    if (medicalCommand || structures.length > 1 || incompatible.test(value) || P.question.test(value) ||
+      P.patient.test(value) || P.instruction.test(value) || PATIENT_MOVEMENT.test(value)) { close(); continue; }
+    if (structures.length || active?.lastSegmentIndex !== index - 1) close();
+    const structure = structures[0];
+    const provided = value.match(providedVolumePattern);
+    if (provided) value = value.slice(0, provided.index).trimEnd().replace(/(?:[,;]|\be)\s*$/u, '').trimEnd();
+    let dimensions = value;
+    if (structure) {
+      const match = value.match(structure.pattern);
+      const prefix = value.slice(0, match.index).trim();
+      if (prefix && !/^(?:o|(?:medidas?|dimensao|dimensoes) d[eo])$/u.test(prefix)) continue;
+      dimensions = value.slice(match.index + match[0].length)
+        .replace(/^[\s,:]+/u, '').replace(/^(?:medindo|mede|com dimensoes de)\s+/u, '');
+    }
+    const connector = leadingConnector.test(dimensions);
+    const list = dimensions.replace(leadingConnector, '');
+    const tokens = dimensionList.test(list) ? [...list.matchAll(dimensionValues)] : [];
+    const values = tokens.map(token => Number(token[1]));
+    const units = new Set(tokens.filter(token => token[2]).map(token => /^(?:mm|mili)/u.test(token[2]) ? 'mm' : 'cm'));
+    // Preserve legacy axis-labelled dictation with exactly the detected numeric values.
+    if (structure && !provided && !dopplerMatch && !values.length && !/-\s*\d/u.test(list) && /\b(?:antero[ -]?posterior|transverso|transversal|longitudinal|ap)\b/u.test(list)) {
+      const hint = detectMeasurementSegment(text, { examContext: 'tireoide' });
+      if (hint.strongEvidence && hint.values.length === [...list.matchAll(new RegExp(number, 'gu'))].length) {
+        values.push(...hint.values);
+        for (const match of list.matchAll(new RegExp(`\\b${unit}\\b`, 'gu'))) units.add(/^(mm|mili)/u.test(match[1]) ? 'mm' : 'cm');
+      }
+    }
+    if (structure && (values.length || (provided && !dimensions) || (!dimensions && !dopplerMatch && /^(?:lobo (?:direito|esquerdo)|istmo)$/u.test(value)))) {
+      active = { structure: structure.structure, values: [], units: new Set(), segmentIndexes: [], examResolution: 'resolved' };
+      events.push({ code: 'MEASUREMENT_STRUCTURE_STARTED', structure: active.structure, segmentIndex: index });
+    }
+    const continues = active && !structure && !dopplerMatch && ((provided && !dimensions) || (values.length > 0 &&
+      (connector || units.size > 0) && active.values.length + values.length <= 3 &&
+      new Set([...active.units, ...units]).size <= 1));
+    if (!active || (!structure && !continues)) { close(); continue; }
+
+    if (!structure) events.push({ code: 'MEASUREMENT_CONTINUATION', structure: active.structure, segmentIndex: index });
+    active.values.push(...values);
+    for (const value of units) active.units.add(value);
+    active.lastSegmentIndex = index;
+    active.segmentIndexes.push(index);
+    active.preserveWording ||= !!dopplerMatch || (!tokens.length && values.length > 0) ||
+      (!!structure && /^istmo\s+medindo\b/u.test(value)) ||
+      (!!structure && !/^(?:lobo (?:direito|esquerdo)|istmo)\b/u.test(value));
+    if (provided) {
+      active.providedVolume = Number(provided[1]);
+      active.providedVolumeUnit = provided[2] === 'ml' ? 'mL' : 'cm³';
+      events.push({ code: 'VOLUME_PROVIDED', structure: active.structure, segmentIndex: index });
+    }
+    if (provided || dopplerMatch || hasCommand) close();
+  }
+  close();
+  return entries;
+}
 export function parseMeasurements(text, context = {}, details = {}) {
-  const measurements = [];
   const sentences = splitDictation(text);
+  if (context.examContext === 'tireoide') {
+    const segments = sentences.map(text => ({ text, includeInReport: true }));
+    const measurements = collectThyroidMeasurements(segments, context, details.events);
+    details.measurements = measurements;
+    return measurements;
+  }
+  const measurements = [];
   if (context.joinContinuations !== false) {
     for (let index = 1; index < sentences.length; index++) {
       const joined = joinMeasurementContinuation(sentences[index - 1], sentences[index], context);
@@ -91,7 +187,7 @@ export const formatMeasurementNumber = (n) => n.toLocaleString('pt-BR', { useGro
 export function renderMeasurements(text, measurements) {
   let output = text;
   for (const m of measurements) {
-    if (m.ambiguous) continue;
+    if (m.ambiguous || m.volumeSource === 'physician_dictated') continue;
     const rawNumber = `(?:\\d+(?:[.,]\\d+)?|zero|um|uma|dois|duas|três|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)`;
     const spoken = `${rawNumber}(?:\\s+v[íi]rgula\\s+${rawNumber})?`;
     let normalized = m.sourceText.replace(new RegExp(`\\b${spoken}\\s+(?:por|vezes|x|×)\\s+${spoken}(?:\\s+(?:por|vezes|x|×)\\s+${spoken})?`, 'gi'), (match) => normalizeMeasurementNumbers(match).replace(/\s+(por|vezes|x|×)\s+/g, ' x ').replace(/(\d)\.(\d)/g, '$1,$2'));

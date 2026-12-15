@@ -3,7 +3,7 @@ import { segmentTranscription, buildFilteredText } from './clinicalSegmenter.js'
 import { detectMeasurements } from './measurementDetector.js';
 import { detectMedicalCommands } from './medicalCommandDetector.js';
 import { filterClinicalDictation } from './clinicalDictationFilter.js';
-import { parseMeasurements, renderMeasurements, joinMeasurementContinuation, detectBreastClockMeasurement } from './measurementParser.js';
+import { parseMeasurements, renderMeasurements, joinMeasurementContinuation, detectBreastClockMeasurement, collectThyroidMeasurements, formatMeasurementNumber } from './measurementParser.js';
 import { calculateMeasurements } from './measurementCalculator.js';
 import { normalizeClinical, PATIENT_MOVEMENT } from '../config/clinicalDictation.js';
 import { resolveExamContext } from '../config/examCatalog.js';
@@ -12,7 +12,9 @@ export function prepareClinicalDictation(originalText, context = {}, logger = co
   const originalSegments = segmentTranscription(originalText);
   const systemCommands = detectSystemCommands(originalText, originalSegments);
   const filterDetails = {};
-  let filteredText = originalText, measurementInput = originalText;
+  let filteredText = originalText, measurementInput = originalText, thyroidMeasurements;
+  const calculateVolume = systemCommands.some(c => c.action === 'calculate_volume');
+  const measurementEvents = [];
   try {
     logger.info('[Eden Voice] Filtrando fala clínica');
     const detection = detectMedicalCommands(originalText, { ...context, examContext });
@@ -58,11 +60,20 @@ export function prepareClinicalDictation(originalText, context = {}, logger = co
         segment.includeInReport = false;
       }
       const previous = segments[index - 1];
-      const joined = previous?.includeInReport && joinMeasurementContinuation(previous.text, segment.text, measurementContext);
+      const joined = examContext !== 'tireoide' && previous?.includeInReport && joinMeasurementContinuation(previous.text, segment.text, measurementContext);
       if (joined) {
         if (!segment.includeInReport) Object.assign(segment, { includeInReport: true, reason: 'clinical_measurement' });
         measurementParts[measurementParts.length - 1] = joined;
       } else if (segment.includeInReport) measurementParts.push(segment.text);
+    }
+    if (examContext === 'tireoide') {
+      thyroidMeasurements = collectThyroidMeasurements(segments, { calculateVolume }, measurementEvents);
+      for (const entry of thyroidMeasurements) {
+        for (const index of entry.segmentIndexes) {
+          const segment = segments[index];
+          if (!segment.includeInReport) Object.assign(segment, { includeInReport: true, reason: 'clinical_measurement' });
+        }
+      }
     }
     filteredText = segments.filter(segment => segment.includeInReport).map(segment => segment.text).join(' ');
     filterDetails.filteredText = filteredText;
@@ -78,13 +89,43 @@ export function prepareClinicalDictation(originalText, context = {}, logger = co
   }
   let text = filteredText, measurements = [];
   try {
-    measurementInput = consumeSystemCommands(measurementInput);
-    const calculateVolume = systemCommands.some(c => c.action === 'calculate_volume');
-    measurements = calculateMeasurements(parseMeasurements(measurementInput, { examContext, calculateVolume, joinContinuations: false }), examContext, { calculateVolume });
-    text = renderMeasurements(measurementInput, measurements);
-    for (const command of systemCommands) {
-      command.executed = command.action === 'calculate_volume' && measurements.some(m => m.volume !== undefined);
+    // Detect commands before consolidation, then remove their spans from the rendered report.
+    const base = thyroidMeasurements ?? parseMeasurements(consumeSystemCommands(measurementInput), { examContext, calculateVolume, joinContinuations: false });
+    measurements = calculateMeasurements(base, examContext, { calculateVolume, events: measurementEvents });
+    if (thyroidMeasurements) {
+      const parts = filterDetails.segments.map(segment => segment.includeInReport ? consumeSystemCommands(segment.text) : '');
+      for (const item of measurements) {
+        if (item.volumeSource === 'physician_dictated' || item.type !== 'dimensions3d' || item.ambiguous) continue;
+        const indexes = item.segmentIndexes;
+        const calculated = item.volumeSource === 'calculated';
+        const fragmented = indexes.length > 1;
+        const explicitPair = /\b(?:por|vezes|x)\b/u.test(parts[indexes[0]]);
+        if (!item.preserveWording && (calculated || fragmented && explicitPair)) {
+          const label = { lobo_direito_tireoide: 'Lobo direito', lobo_esquerdo_tireoide: 'Lobo esquerdo', istmo_tireoide: 'Istmo' }[item.structure];
+          const dimensions = item.values.map(formatMeasurementNumber).join(' x ');
+          parts[indexes[0]] = `${label} ${dimensions}${item.unit ? ` ${item.unit}` : ''}.`;
+          for (const index of indexes.slice(1)) parts[index] = '';
+        }
+        if (calculated) {
+          const index = item.preserveWording ? indexes.at(-1) : indexes[0];
+          parts[index] = `${parts[index].replace(/[.,;]*$/u, '')}. Volume: ${formatMeasurementNumber(item.volume)} cm³.`;
+        }
+      }
+      text = parts.filter(Boolean).join(' ');
+    } else {
+      text = renderMeasurements(consumeSystemCommands(measurementInput), measurements);
     }
+    let volumeExecuted = false;
+    for (const command of systemCommands) {
+      command.executed = !volumeExecuted && command.action === 'calculate_volume' && measurements.some(m => m.volumeSource === 'calculated');
+      command.consumed = true;
+      if (command.executed) {
+        volumeExecuted = true;
+        measurementEvents.push({ code: 'SYSTEM_COMMAND_EXECUTED' });
+      }
+      measurementEvents.push({ code: 'SYSTEM_COMMAND_CONSUMED' });
+    }
+    if (measurementEvents.length) filterDetails.measurementEvents = measurementEvents;
   } catch { filterDetails.measurementError = 'MEASUREMENT_PARSER_ERROR'; logger.warn('[Eden Voice] Falha nas medidas; texto clínico preservado'); }
   const mode = options.classification ? (options.mode || 'ai') : 'deterministic_fallback';
   const clinicalFilter = { mode, fallbackReason: options.classification ? null : 'AI_CLASSIFIER_NOT_CALLED', aiStatus: { state: options.classification ? 'completed' : 'not_called', called: false, code: options.classification ? null : 'AI_CLASSIFIER_NOT_CALLED', status: null, reason: options.classification ? null : 'local_deterministic_recovery' }, segments: (filterDetails.segments || []).map((s, id) => ({ id, include: s.includeInReport, reason: s.reason || s.intent,

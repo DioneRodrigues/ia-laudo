@@ -52,6 +52,7 @@
     return el('article.record', el('div.record-head', el('strong.capitalize', item.structure?.replaceAll('_', ' ') || 'Estrutura não identificada'), el('span.figures', `${values.map(decimal).join(' × ')} ${unit}`)),
       item.axes && Object.keys(item.axes).length > 0 && el('p.hint', Object.entries(item.axes).map(([axis, value]) => `${AXES[axis] || axis}: ${decimal(value)} ${unit}`).join(' · ')),
       Number.isFinite(item.volume) ? el('p', `Volume: ${decimal(item.volume)} ${item.volumeUnit || 'cm³'}`) : muted(`Volume: Não calculado. Motivo: ${item.calculation?.reason || MISSING}`),
+      item.volumeSource && el('p.hint', `Origem: ${item.volumeSource === 'physician_dictated' ? 'Informado pelo médico' : 'Calculado'}`),
       technical('Detalhes matemáticos', item.calculation || item));
   }
   function medicalCommand(command) {
