@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EXAM_CATALOG, resolveExamContext } from '../src/config/examCatalog.js';
+import { EXAM_CATALOG, resolveExamContext, resolveExamMetadata } from '../src/config/examCatalog.js';
+import { prepareClinicalDictation } from '../src/services/clinicalPipeline.js';
+import { detectMeasurements } from '../src/services/measurementDetector.js';
 import { MEDICAL_COMMANDS, processMedicalCommands, createMedicalCommandProcessor } from '../src/services/commandProcessor.js';
 const silent = { info() {}, warn() {} };
 for (const [examName, text, expected] of [
@@ -45,6 +47,36 @@ test('catálogo inteiro tem exams explícitos válidos', () => {
   for (const command of MEDICAL_COMMANDS) assert.ok(command.exams.length && command.exams.every((id) => ids.has(id)));
 });
 
+test('Second Look é mamário pelo catálogo, independentemente do ditado', () => {
+  for (const name of ['Second Look', 'second look', ' SECOND LOOK ', ' SECOND   LOOK ', 'Second-Look',
+    'Second Look Mamario', 'Second Look Mamário', 'Mamaria', 'Mamária', 'Mamas', 'Ultrassonografia Mamária']) {
+    assert.equal(resolveExamContext(name, {}, 'Istmo. Chammas 2. TI-RADS 3.').id, 'mama', name);
+  }
+  assert.equal(resolveExamContext('Second Looking').id, null);
+  assert.equal(resolveExamContext('Second Look ou Tireoide').id, null);
+  assert.deepEqual(resolveExamMetadata(' SECOND  LOOK '), {
+    name: ' SECOND  LOOK ', normalizedName: 'second look', contextId: 'mama', contextLabel: 'Mama',
+    matchedAlias: 'second look', source: 'exam_alias', resolution: 'automatic',
+  });
+  assert.equal(resolveExamContext('US XYZ', { studyDescription: 'Second Look' }).id, 'mama');
+  assert.equal(resolveExamContext('Second Look', { bodyPart: 'THYROID' }).source, 'structured');
+  assert.equal(resolveExamContext('Second Look', { bodyPart: 'THYROID' }).id, 'tireoide');
+  assert.equal(resolveExamContext('Second Look', { examCode: '999999' }).id, 'mama');
+});
+
+test('Second Look mantém horário e distância e reconhece três dimensões sem calcular volume', () => {
+  const context = { examName: 'Second Look' };
+  const dimensions = [2.3, 0.6, 2];
+  const fragments = 'Lesão nodular, junção dos quadrantes laterais, 9 horas. Um centímetro do mamilo. 2,3 por 0,6 por 2,0.';
+  assert.deepEqual(detectMeasurements(fragments, context).map(hint => hint.values), [dimensions]);
+  const text = 'Lesão nodular na junção dos quadrantes laterais, às 9 horas, a 1 centímetro do mamilo, medindo 2,3 por 0,6 por 2,0.';
+  const result = prepareClinicalDictation(text, context, silent);
+  assert.match(result.text, /9 horas, a 1 centímetro do mamilo/);
+  assert.deepEqual(result.measurements.map(m => m.values), [dimensions]);
+  assert.equal(result.measurements[0].volume, undefined);
+  assert.deepEqual(result.systemCommands, []);
+});
+
 const rule = (id, exams, aliases = ['cisto simples']) => ({ id, label: id, exams, aliases, replacement: `${id}.` });
 for (const [exams, conflict] of [[['transvaginal'], false], [['mama'], true], [['global'], true], [['tireoide', 'mama'], true]]) {
   test(`colisão contextual: mama / ${exams}`, () => {
@@ -85,4 +117,18 @@ test('procedimento tireoide ou escroto permanece ambíguo sem evidência especí
   assert.equal(resolveExamContext(name, {}, 'Lobo direito. Istmo. Chammas 2. TI-RADS 3.').id, 'tireoide');
   assert.equal(resolveExamContext(name, { bodyPart: 'BREAST' }, 'Istmo. Chammas 2.').id, 'mama');
   assert.equal(resolveExamContext(name, { bodyPart: 'SCROTUM' }, 'Istmo. Chammas 2.').id, 'escroto');
+});
+
+test('um novo alias de catálogo é resolvido pelo fluxo normal', (t) => {
+  const { aliases } = EXAM_CATALOG.find(exam => exam.id === 'mama');
+  const alias = 'revisão focal eva';
+  const examName = '  REVISÃO-FOCAL   EVA  ';
+  assert.equal(resolveExamContext(examName).id, null);
+
+  aliases.push(alias);
+  t.after(() => aliases.pop());
+
+  const result = resolveExamContext(examName);
+  assert.equal(result.id, 'mama');
+  assert.equal(result.matchedAlias, alias);
 });

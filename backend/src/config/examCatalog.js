@@ -1,4 +1,6 @@
 // Catálogo determinístico: aliases são frases inteiras, nunca aproximações fuzzy.
+// Adicione nomes do PACS/Eden na lista aliases do contexto canônico correspondente.
+// O backend usa este módulo diretamente. Regenere o bundle da extensão com npm --prefix backend run build:extension.
 export const EXAM_CATALOG = [
   {
     id: "mama",
@@ -30,6 +32,8 @@ export const EXAM_CATALOG = [
       "mama",
       "mamaria",
       "mamária",
+      "second look",
+      "second look mamario",
     ],
   },
   {
@@ -152,6 +156,7 @@ const normalize = (value) =>
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const normalizeLabel = (value) => normalize(value.replace(/\p{Pd}+/gu, " "));
 const anatomy = { thyroid: 'tireoide', breast: 'mama', abdomen: 'abdome', scrotum: 'escroto' };
 const catalogs = [...EXAM_CATALOG, { id: 'escroto', label: 'Escroto', aliases: ['escroto', 'escrotal'] }];
 
@@ -164,7 +169,7 @@ function resolveLabel(examName) {
     originalName,
   };
 
-  const name = normalize(originalName);
+  const name = normalizeLabel(originalName);
   if (!name) return unknown;
 
   const matchName = Object.hasOwn(anatomy, name) ? anatomy[name] : name;
@@ -172,11 +177,11 @@ function resolveLabel(examName) {
     const alias = exam.aliases
       .filter((candidate) =>
         new RegExp(
-          `(?<![\\p{L}\\p{N}_])${escapeRegex(normalize(candidate))}(?![\\p{L}\\p{N}_])`,
+          `(?<![\\p{L}\\p{N}_])${escapeRegex(normalizeLabel(candidate))}(?![\\p{L}\\p{N}_])`,
           "u",
         ).test(matchName),
       )
-      .sort((a, b) => normalize(b).length - normalize(a).length)[0];
+      .sort((a, b) => normalizeLabel(b).length - normalizeLabel(a).length)[0];
 
     return alias
       ? {
@@ -223,9 +228,11 @@ export function resolveExamContext(examName, structured, dictation) {
 export function resolveExamMetadata(examName, context = resolveExamContext(examName)) {
   return {
     name: context.originalName,
+    normalizedName: normalizeLabel(context.originalName),
     contextId: context.id,
     contextLabel: context.label,
     matchedAlias: context.matchedAlias,
+    source: context.source || (context.id ? "exam_alias" : null),
     resolution: context.id ? "automatic" : "unresolved",
   };
 }

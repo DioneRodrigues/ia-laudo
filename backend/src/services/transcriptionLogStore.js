@@ -70,9 +70,11 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
         },
         exam: {
           name: safeString(exam?.name, 1000),
+          normalizedName: safeString(exam?.normalizedName, 1000),
           contextId: safeString(exam?.contextId, 100),
           contextLabel: safeString(exam?.contextLabel, 100),
           matchedAlias: safeString(exam?.matchedAlias, 1000),
+          source: ['exam_alias', 'structured', 'dictation'].includes(exam?.source) ? exam.source : null,
           resolution: ['manual', 'unresolved'].includes(exam?.resolution) ? exam.resolution : 'automatic',
         },
         audio: {
@@ -97,7 +99,7 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
     serverAudioFor(id) { return get(id)?.serverAudio; },
     setExamContext(id, exam) {
       const log = get(id);
-      if (log) Object.assign(log.exam, { contextId: exam.contextId, contextLabel: exam.contextLabel, matchedAlias: exam.matchedAlias, resolution: exam.resolution });
+      if (log) Object.assign(log.exam, { contextId: exam.contextId, contextLabel: exam.contextLabel, matchedAlias: exam.matchedAlias, source: exam.source, resolution: exam.resolution });
     },
     aiConfiguration(id, metadata) {
       const log = get(id); if (!log) return false;

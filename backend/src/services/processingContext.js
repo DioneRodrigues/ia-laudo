@@ -16,7 +16,7 @@ export function createProcessingContextService(database, commandRuntime, options
     const transcriptionPrompt = prompts.buildTranscriptionPrompt(transcriptionTemplate, context);
     const clinicalFilterPrompt = prompts.buildClinicalFilterPrompt(filterTemplate, context);
     const degradation = [...doctor.degradation, ...[transcriptionTemplate, filterTemplate].map(t => t.metadata.fallbackReason).filter(r => r && r !== 'LEGACY_CONFIGURED')];
-    return { medicalCommands, examName, transcriptionPrompt, clinicalFilterPrompt,
+    return { medicalCommands: exam.ambiguous ? medicalCommands : applicable, examName, transcriptionPrompt, clinicalFilterPrompt,
       metadata: { doctorProfileLoaded: doctor.applied, doctorProfileApplied: false, doctorProfileUpdatedAt: doctor.profileUpdatedAt,
         vocabularyCount: transcriptionPrompt.metadata.vocabularyCount, medicalCommandsAvailable: applicable.length,
         degradation, transcription: null, clinicalFilter: null } };

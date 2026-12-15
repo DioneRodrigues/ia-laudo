@@ -31,7 +31,9 @@
         "mamas",
         "mama",
         "mamaria",
-        "mam\xE1ria"
+        "mam\xE1ria",
+        "second look",
+        "second look mamario"
       ]
     },
     {
@@ -145,6 +147,7 @@
   ];
   var normalize = (value) => String(value ?? "").toLowerCase().normalize("NFD").replace(new RegExp("\\p{M}", "gu"), "").replace(/\s+/gu, " ").trim();
   var escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  var normalizeLabel = (value) => normalize(value.replace(new RegExp("\\p{Pd}+", "gu"), " "));
   var anatomy = { thyroid: "tireoide", breast: "mama", abdomen: "abdome", scrotum: "escroto" };
   var catalogs = [...EXAM_CATALOG, { id: "escroto", label: "Escroto", aliases: ["escroto", "escrotal"] }];
   function resolveLabel(examName) {
@@ -155,16 +158,16 @@
       matchedAlias: null,
       originalName
     };
-    const name = normalize(originalName);
+    const name = normalizeLabel(originalName);
     if (!name) return unknown;
     const matchName = Object.hasOwn(anatomy, name) ? anatomy[name] : name;
     const matches = catalogs.map((exam) => {
       const alias = exam.aliases.filter(
         (candidate) => new RegExp(
-          `(?<![\\p{L}\\p{N}_])${escapeRegex(normalize(candidate))}(?![\\p{L}\\p{N}_])`,
+          `(?<![\\p{L}\\p{N}_])${escapeRegex(normalizeLabel(candidate))}(?![\\p{L}\\p{N}_])`,
           "u"
         ).test(matchName)
-      ).sort((a, b) => normalize(b).length - normalize(a).length)[0];
+      ).sort((a, b) => normalizeLabel(b).length - normalizeLabel(a).length)[0];
       return alias ? {
         id: exam.id,
         label: exam.label,
@@ -201,9 +204,11 @@
   function resolveExamMetadata(examName, context = resolveExamContext(examName)) {
     return {
       name: context.originalName,
+      normalizedName: normalizeLabel(context.originalName),
       contextId: context.id,
       contextLabel: context.label,
       matchedAlias: context.matchedAlias,
+      source: context.source || (context.id ? "exam_alias" : null),
       resolution: context.id ? "automatic" : "unresolved"
     };
   }

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp as realBuildApp } from '../src/app.js';
 import { getTranscriptionFailureDiagnostics } from '../src/routes/transcribe.js';
+import { createTranscriptionLogStore } from '../src/services/transcriptionLogStore.js';
 
 test('diagnóstico seguro de falha da transcrição omite mensagem e conteúdo clínico', () => {
   const diagnostics = getTranscriptionFailureDiagnostics(Object.assign(new Error('texto clínico e chave secreta'), {
@@ -30,7 +31,8 @@ function upload({ name = 'audio', type = 'audio/webm', data = Buffer.from('test-
 test('contrato, CORS, limites e exclusão de temporários', async (t) => {
   const uploadsDir = await mkdtemp(join(tmpdir(), 'eden-test-'));
   let provider = async (path) => { assert.equal((await readFile(path)).toString(), 'test-audio'); return 'Texto de teste.'; };
-  const app = await buildApp({ logger: false, uploadsDir, transcribeAudio: (...args) => provider(...args) });
+  const transcriptionLogStore = createTranscriptionLogStore();
+  const app = await buildApp({ logger: false, uploadsDir, transcriptionLogStore, transcribeAudio: (...args) => provider(...args) });
   t.after(async () => { await app.close(); await rm(uploadsDir, { recursive: true, force: true }); });
   await t.test('sucesso e remoção antes da resposta', async () => {
     const response = await app.inject(upload());
@@ -39,7 +41,7 @@ test('contrato, CORS, limites e exclusão de temporários', async (t) => {
     assert.deepEqual(Object.fromEntries(Object.entries(result).filter(([key]) => !['logId', 'completionToken'].includes(key))), {
       success: true, originalText: 'Texto de teste.', text: '', filteredText: '', measurementText: '', clinicalFilter: { mode: 'deterministic_fallback', fallbackReason: 'AI_CLASSIFIER_UNKNOWN_ERROR', aiStatus: { state: 'failed', called: true, code: 'AI_CLASSIFIER_UNKNOWN_ERROR', status: null, reason: 'unexpected_error', providerUrl: 'https://api.openai.com/v1/responses' }, examContext: { examName: '', examContextId: null, examResolution: 'unresolved' }, segments: [{ id: 0, include: false, reason: 'unknown' }] }, pipelineVersion: 5, measurements: [], systemCommands: [],
       filterDetails: { mode: 'deterministic_fallback', commandCandidates: [], measurementHints: [], filteredText: '', includedSegments: 0, ignoredSegments: 1, segments: [{ text: 'Texto de teste.', role: 'unknown', intent: 'unknown', includeInReport: false, confidence: 0 }] }, commandProcessing: { success: true }, medicalCommandCount: 0, medicalCommands: [],
-      exam: { name: '', contextId: null, contextLabel: null, matchedAlias: null, resolution: 'unresolved' }, examResolution: { source: 'automatic' },
+      exam: { name: '', normalizedName: '', contextId: null, contextLabel: null, matchedAlias: null, source: null, resolution: 'unresolved' }, examResolution: { source: 'automatic' },
     });
     assert.match(result.logId, /^[0-9a-f-]{36}$/u);
     assert.equal(typeof result.completionToken, 'string');
@@ -62,6 +64,20 @@ test('contrato, CORS, limites e exclusão de temporários', async (t) => {
     ]);
     assert.equal(result.text, ', avascularizada ao efeito Doppler (Tipo I de Chammas). nódulo apenas com vascularização central (Chammas V).');
     assert.deepEqual(await readdir(uploadsDir), []);
+  });
+  await t.test('Second Look grava contexto e alias no monitoramento de /transcribe', async () => {
+    provider = async () => 'Cisto simples.';
+    const response = await app.inject(upload({ extra: '--eden-test\r\nContent-Disposition: form-data; name="patientContext"\r\n\r\n{"examName":"Second Look"}\r\n' }));
+    assert.equal(response.statusCode, 200);
+    const result = response.json();
+    const log = transcriptionLogStore.list().find(entry => entry.id === result.logId);
+    assert.deepEqual(log.exam, {
+      name: 'Second Look', normalizedName: 'second look', contextId: 'mama', contextLabel: 'Mama',
+      matchedAlias: 'second look', source: 'exam_alias', resolution: 'automatic',
+    });
+    assert.deepEqual(result.exam, log.exam);
+    assert.ok(log.aiConfiguration.medicalCommandsAvailable > 0);
+    assert.equal(result.medicalCommands[0].id, 'mama-cisto-simples');
   });
   await t.test('erro do provedor não vaza conteúdo e remove áudio', async () => {
     provider = async () => { throw new Error('segredo e conteúdo clínico'); };

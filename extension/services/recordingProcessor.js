@@ -207,10 +207,10 @@
       if (row.pipelineVersion !== 5 || typeof row.transcription.processedText !== 'string') {
         await checkpoint({ status: 'processing' });
         const details = {};
+        const resolvedExam = EV.resolveExamContext(row.exam.name, row.examSnapshot?.clinical, row.transcription.originalText);
         onStage('commands_lookup');
         const medicalCommands = EV.PersonalCommands ? await EV.PersonalCommands.load() : [];
-        const commandContext = { examName: row.exam.name, medicalCommands,
-          resolvedExam: EV.resolveExamContext(row.exam.name, row.examSnapshot?.clinical, row.transcription.originalText) };
+        const commandContext = { examName: row.exam.name, medicalCommands, resolvedExam };
         stage = 'clinical_filter';
         onStage('clinical_processing');
         const clinical = row.pipelineVersion === 5 && row.clinicalFilter && typeof row.transcription.measurementText === 'string'
