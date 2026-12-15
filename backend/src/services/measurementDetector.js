@@ -6,7 +6,7 @@ const number = '\\d+(?:[.,]\\d+)?';
 const sequence = new RegExp(`(?<![\\d.,])${number}(?:\\s*(?:por|x|vezes|×)\\s*${number}){1,2}(?!\\d|[.,]\\d)`, 'u');
 export function detectMeasurementSegment(text, context = {}) {
   const exam = context.resolvedExam ? context.resolvedExam.id : context.examName != null ? resolveExamContext(context.examName).id
-    : resolveExamContext(typeof context.examContext === 'string' ? context.examContext : context.examContext?.id).id;
+    : resolveExamContext(typeof context.examContext === 'string' ? context.examContext : context.examContext?.id ?? context.examContextId).id;
   const value = normalizeClinical(stripTrailingFillers(text));
   const structures = (MEASUREMENT_STRUCTURES[exam || 'tireoide'] || []).filter((s) => s.pattern.test(value));
   const structure = structures.length === 1 ? structures[0].structure : null;

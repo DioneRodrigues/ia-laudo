@@ -12,14 +12,29 @@ export const EXAM_REPORT_TERMS = {
   tireoide: /^istmo[,: ]+\d+(?:[.,]\d+)?[.!]?$/,
   abdome: /^(rim|figado|vesicula|coledoco|pancreas|baco|aorta)\b/,
   mama: /^(mamilo|retroareolar|mama|bi[ -]?rads)\b/,
-  transvaginal: /^(endometrio|miometrio|ovario|utero|diu)\b/,
+  transvaginal: /^(endometrio|miometrio|ovar(?:io)?|utero|diu)\b/,
 };
-const thyroidLobeRule = { exams: ['tireoide'], defaultUnit: 'cm', calculateVolume: true, requiresCommand: true,
-  formula: 'ellipsoid', factor: 0.523, outputDecimals: 2, competingTarget: /\b(cisto|nodulo|lesao|massa)\b/ };
+const ellipsoid = { defaultUnit: 'cm', calculateVolume: true, formula: 'ellipsoid', factor: 0.523, outputDecimals: 2 };
+const competingTarget = /\b(cisto|nodulo|lesao|massa)\b/;
+const thyroidLobeRule = { ...ellipsoid, exams: ['tireoide'], requiresCommand: true, competingTarget };
+const transvaginalVolumeRule = { ...ellipsoid, exams: ['transvaginal'], competingTarget };
 export const MEASUREMENT_RULES = {
   lobo_direito_tireoide: thyroidLobeRule,
   lobo_esquerdo_tireoide: thyroidLobeRule,
   istmo_tireoide: thyroidLobeRule,
-  rim: { exams: ['abdome'], defaultUnit: 'cm', axes: ['longitudinal', 'anteroposterior', 'transverse'], calculateVolume: true, formula: 'ellipsoid', factor: 0.523, outputDecimals: 1, competingTarget: /\b(cisto|nodulo|lesao|massa|calculo)\b/ },
+  utero: transvaginalVolumeRule,
+  ovario_direito: transvaginalVolumeRule,
+  ovario_esquerdo: transvaginalVolumeRule,
+  endometrio: { exams: ['transvaginal'], calculateVolume: false },
+  rim: { ...ellipsoid, exams: ['abdome'], axes: ['longitudinal', 'anteroposterior', 'transverse'], outputDecimals: 1, competingTarget: /\b(cisto|nodulo|lesao|massa|calculo)\b/ },
   coledoco: { exams: ['abdome'], defaultUnit: 'mm', calculateVolume: false },
 };
+export function getStructureMeasurementRule(structure) {
+  return MEASUREMENT_RULES[structure] ?? MEASUREMENT_RULES[structure?.replace(/_(direito|esquerdo)$/, '')];
+}
+export function getMeasurementRule(structure, examContext) {
+  const rule = getStructureMeasurementRule(structure);
+  return rule?.exams.includes(examContext) ? rule : undefined;
+}
+
+export const NEXT_EXAM = /^(?:(?:ai|agora)[, ]+)?proximo exame\b/u;

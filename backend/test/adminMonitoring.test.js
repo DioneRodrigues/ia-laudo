@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createTranscriptionLogStore } from '../src/services/transcriptionLogStore.js';
+import { prepareClinicalDictation } from '../src/services/clinicalPipeline.js';
 
 test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros', { timeout: 30000 }, async t => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -49,5 +50,19 @@ test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros',
   await page.getByRole('button', { name: 'Detalhes' }).click();
   await panel.getByRole('heading', { name: 'Registro antigo' }).waitFor();
   assert.ok((await panel.textContent()).includes('Não disponível'));
+
+  const originalText = 'Útero 8,1 por 4,6 por 6,0. Endométrio com espessura de 8 milímetros. Ovário direito 2,9 por 2,0 por 2,4, volume 7,3 cm³.';
+  const transvaginal = store.begin({ exam: { name: 'Transvaginal', contextId: 'transvaginal' } });
+  const result = prepareClinicalDictation(originalText, { examContextId: 'transvaginal' }, { info() {}, warn() {} });
+  store.addTranscript(transvaginal.id, { ...result, originalText, finalText: result.text });
+  logs = store.list().filter(log => log.id === transvaginal.id);
+  await page.reload();
+  await page.getByRole('button', { name: 'Detalhes' }).click();
+  for (const expected of ['Útero', 'Volume: 116,92 cm³', 'Origem: Calculado', 'Endométrio', '8 mm',
+    'Volume: Não aplicável', 'Ovário direito', 'Volume: 7,3 cm³', 'Origem: Informado pelo médico']) {
+    await panel.getByText(expected, { exact: true }).waitFor();
+  }
+  await panel.getByText('Eventos de medidas', { exact: true }).click();
+  assert.match(await panel.textContent(), /VOLUME_CALCULATION_SKIPPED_ALREADY_PROVIDED/);
   assert.deepEqual(exceptions, []);
 });

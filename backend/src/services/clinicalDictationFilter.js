@@ -1,13 +1,13 @@
 import { detectSystemCommands } from './systemCommandDetector.js';
 import { detectMedicalCommands } from './medicalCommandDetector.js';
-import { DICTATION_PATTERNS as P, EXAM_REPORT_TERMS, normalizeClinical, PATIENT_MOVEMENT } from '../config/clinicalDictation.js';
+import { DICTATION_PATTERNS as P, EXAM_REPORT_TERMS, NEXT_EXAM, normalizeClinical, PATIENT_MOVEMENT } from '../config/clinicalDictation.js';
 import { resolveExamContext } from '../config/examCatalog.js';
 
 import { splitDictation, stripTrailingFillers } from './clinicalText.js';
 import { detectMeasurements } from './measurementDetector.js';
 export { splitDictation, stripTrailingFillers } from './clinicalText.js';
 export function filterClinicalDictation(text, context = {}, details = {}) {
-  const exam = context.examContext || resolveExamContext(context.examName).id;
+  const exam = context.examContext ?? context.examContextId ?? resolveExamContext(context.examName).id;
   const protectedCommands = context.protectedCommands ?? detectMedicalCommands(text, context).commands;
   const measurementHints = context.measurementHints ?? detectMeasurements(text, context);
   const systemCommands = context.systemCommands ?? detectSystemCommands(text);
@@ -22,7 +22,7 @@ export function filterClinicalDictation(text, context = {}, details = {}) {
     const value = normalizeClinical(stripTrailingFillers(text));
     let intent = 'unknown';
     if (P.question.test(value)) intent = 'question';
-    else if (PATIENT_MOVEMENT.test(value) || P.instruction.test(value)) intent = 'instruction';
+    else if (NEXT_EXAM.test(value) || PATIENT_MOVEMENT.test(value) || P.instruction.test(value)) intent = 'instruction';
     else if (P.patient.test(value)) intent = 'patient_answer';
     else if (P.conversation.test(value)) intent = 'conversation';
     else if (P.report.test(value) || EXAM_REPORT_TERMS[exam]?.test(value)

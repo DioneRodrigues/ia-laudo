@@ -4,6 +4,8 @@ import { filterClinicalDictation } from '../src/services/clinicalDictationFilter
 import { parseMeasurements } from '../src/services/measurementParser.js';
 import { calculateMeasurements } from '../src/services/measurementCalculator.js';
 import { prepareClinicalDictation } from '../src/services/clinicalPipeline.js';
+import { createTranscriptionLogStore } from '../src/services/transcriptionLogStore.js';
+import { segmentTranscription } from '../src/services/clinicalSegmenter.js';
 const context = { examContext: 'abdome' };
 const silent = { info() {}, warn() {} };
 for (const [text, expected] of [
@@ -254,4 +256,114 @@ test('descrição de fluxo sem parâmetros mantém a medida renal já suportada'
   const result = prepareClinicalDictation('Rim direito 11 por 4,3 por 4,8 cm com fluxo normal.', context, silent);
   assert.deepEqual(result.measurements[0].values, [11, 4.3, 4.8]);
   assert.equal(result.measurements[0].volume, 118.7);
+});
+
+const transvaginal = { examContextId: 'transvaginal' };
+const prepareTransvaginal = (text, options) => prepareClinicalDictation(text, transvaginal, silent, options);
+
+for (const [input, structure, values, volume] of [
+  ['Útero medindo 8,1 por 4,6 por 6,0.', 'utero', [8.1, 4.6, 6], 116.92],
+  ['Ovário direito 2,9 por 2,0 por 2,4.', 'ovario_direito', [2.9, 2, 2.4], 7.28],
+  ['Ovário direito.\n2,9 vezes.\n2,0 vezes.\n2,4.', 'ovario_direito', [2.9, 2, 2.4], 7.28],
+  ['Ovar esquerdo.\n3,0 vezes.\n1,7 vezes.\n2,5.', 'ovario_esquerdo', [3, 1.7, 2.5], 6.67],
+  ['Ovar direito. 2,9 por. 2,0 x. 2,4.', 'ovario_direito', [2.9, 2, 2.4], 7.28],
+  ['Ovario esquerdo 30 x 17 x 25 mm.', 'ovario_esquerdo', [30, 17, 25], 6.67],
+]) test(`transvaginal calcula sem comando: ${input}`, () => {
+  const result = prepareTransvaginal(input);
+  const unit = input.endsWith(' mm.') ? 'mm' : 'cm';
+  assert.equal(result.systemCommands.length, 0);
+  for (const measurements of [
+    result.measurements,
+    calculateMeasurements(parseMeasurements(input, transvaginal), 'transvaginal'),
+  ]) {
+    assert.deepEqual(measurements.map(m => [m.structure, m.values, m.unit, m.volume, m.volumeSource]),
+      [[structure, values, unit, volume, 'calculated']]);
+  }
+});
+
+test('transvaginal encerra a espessura de endométrio no segmento de origem', () => {
+  const result = prepareTransvaginal('Endométrio com espessura de 8 milímetros. 2,0 vezes. 2,4.');
+  assert.deepEqual(result.measurements.map(m => [m.structure, m.type, m.value, m.unit, m.volumeApplicable]),
+    [['endometrio', 'linear', 8, 'mm', false]]);
+  assert.ok(result.filterDetails.measurementEvents.some(e => e.code === 'VOLUME_NOT_APPLICABLE' && e.structure === 'endometrio'));
+});
+
+test('transvaginal mantém o volume ditado e calcula os ausentes por estrutura', () => {
+  for (const volume of ['117 cm³', '117']) {
+    const input = `Útero 8,1 por 4,6 por 6,0, volume ${volume}. Ovário direito 2,9 por 2,0 por 2,4. Ovário esquerdo 3,0 por 1,7 por 2,5.`;
+    const result = prepareTransvaginal(input);
+    assert.deepEqual(result.measurements.map(m => [m.volume, m.volumeSource]),
+      [[117, 'physician_dictated'], [7.28, 'calculated'], [6.67, 'calculated']]);
+    assert.equal(result.measurements[0].providedVolume, 117);
+    assert.ok(result.text.includes(`volume ${volume}.`));
+    for (const code of ['VOLUME_PROVIDED', 'VOLUME_CALCULATION_SKIPPED_ALREADY_PROVIDED']) {
+      assert.ok(result.filterDetails.measurementEvents.some(e => e.code === code && e.structure === 'utero'));
+    }
+  }
+  const [ovary] = prepareTransvaginal('Ovário direito 2,9 por 2,0 por 2,4. Volume 7,3 cm³.').measurements;
+  assert.equal(ovary.volume, 7.3);
+  assert.equal(ovary.volumeSource, 'physician_dictated');
+});
+
+test('transvaginal exige três dimensões válidas com unidades compatíveis', () => {
+  const [uterus] = prepareTransvaginal('Útero 8,1 por 4,6.').measurements;
+  assert.deepEqual(uterus.values, [8.1, 4.6]);
+  assert.equal(uterus.volume, undefined);
+  for (const input of ['Útero 8,1 por 4,6 por 0.', 'Útero 8,1 cm por 4,6 mm por 6,0.',
+    'Útero 8,1 por 4,6 por 6,0 por. 5,0.', 'Mioma 2 por 3 por 4 cm.', 'Útero com mioma medindo 2 por 3 por 4 cm.']) {
+    assert.ok(prepareTransvaginal(input).measurements.every(m => m.volume === undefined), input);
+  }
+  assert.ok(measure('Útero 8,1 por 4,6 por 6,0.', 'abdome').every(m => m.volume === undefined));
+});
+
+test('transvaginal não atravessa conclusão, próximo exame ou achado concorrente', () => {
+  for (const boundary of ['Conclusão: útero e ovários normais.', 'Aí na conclusão, útero e ovários normais.',
+    'Próximo exame, mama.', 'Doppler normal.', 'Miométrio homogêneo.', 'Ovário esquerdo com cisto.',
+    'Útero e ovário direito medindo 5 por 4.']) {
+    const input = `Ovário direito 2,9 vezes. ${boundary} 2,0 vezes. 2,4.`;
+    const result = prepareTransvaginal(input);
+    assert.deepEqual(result.measurements.filter(m => m.structure === 'ovario_direito').map(m => m.values), [[2.9]], boundary);
+    assert.ok(result.measurements.every(m => m.volume === undefined), boundary);
+    assert.doesNotMatch(result.text, /Próximo exame/);
+  }
+  const result = prepareTransvaginal('Ovário direito 2,9. Conclusão: útero e ovários normais. 2,0 vezes. 2,4.');
+  assert.deepEqual(result.measurements.map(m => m.values), [[2.9]]);
+});
+
+test('transvaginal reproduz os trechos fornecidos da gravação 5f40e85e-30df-49f7-b1e4-24578e4099ef', () => {
+  const input = [
+    'Útero em anteversoflexão, medindo 8,1 vezes 4,6 vezes 6,0.',
+    'Endométrio homogêneo com espessura de 8 milímetros.',
+    'Ovário direito normal.',
+    'Nenhuma alteração nem no útero, nem no ovário direito, normais.',
+    '2,9 vezes.', '2,0 vezes.', '2,4.',
+    'Ovar esquerdo.', '3,0 vezes.', '1,7 vezes.', '2,5.',
+    'Aí na conclusão, útero e ovários normais.',
+    'Próximo exame, mama.',
+  ].join('\n');
+  const classification = { segments: segmentTranscription(input).map(({ id }) =>
+    ({ id, include: id === 12, reason: id === 12 ? 'report' : 'unknown' })) };
+  for (const options of [{}, { classification }]) {
+    const result = prepareTransvaginal(input, options);
+    assert.deepEqual(result.measurements.map(m => [m.structure, m.values ?? [m.value], m.unit, m.volume]), [
+      ['utero', [8.1, 4.6, 6], 'cm', 116.92],
+      ['endometrio', [8], 'mm', undefined],
+      ['ovario_direito', [2.9, 2, 2.4], 'cm', 7.28],
+      ['ovario_esquerdo', [3, 1.7, 2.5], 'cm', 6.67],
+    ]);
+    assert.match(result.text, /2,9 x 2,0 x 2,4 cm/);
+    assert.match(result.text, /3,0 x 1,7 x 2,5 cm/);
+    assert.equal(result.filterDetails.segments.at(-1).intent, 'instruction');
+    const store = createTranscriptionLogStore();
+    const { id } = store.begin({ exam: { contextId: 'transvaginal' } });
+    store.addTranscript(id, { ...result, originalText: input, finalText: result.text });
+    const log = store.list()[0];
+    assert.equal(log.transcription.originalText, input);
+    assert.equal(log.exam.contextId, 'transvaginal');
+    assert.equal(log.measurements[0].calculation.factor, 0.523);
+    assert.equal(log.measurements[1].calculation.reason, 'não aplicável');
+    const events = log.filterDetails.measurementEvents.map(e => e.code);
+    for (const code of ['MEASUREMENT_STRUCTURE_STARTED', 'MEASUREMENT_CONTINUATION', 'MEASUREMENT_STRUCTURE_COMPLETED',
+      'VOLUME_CALCULATED', 'VOLUME_NOT_APPLICABLE']) assert.ok(events.includes(code), code);
+  }
 });

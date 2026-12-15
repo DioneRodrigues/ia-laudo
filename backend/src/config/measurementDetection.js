@@ -13,8 +13,8 @@ export const MEASUREMENT_STRUCTURES = {
   transvaginal: [
     { pattern: /\bendometrio\b/u, structure: 'endometrio' },
     { pattern: /\butero\b/u, structure: 'utero' },
-    { pattern: /\bovario direito\b/u, structure: 'ovario_direito' },
-    { pattern: /\bovario esquerdo\b/u, structure: 'ovario_esquerdo' },
+    { pattern: /\bovar(?:io)? direito\b/u, structure: 'ovario_direito' },
+    { pattern: /\bovar(?:io)? esquerdo\b/u, structure: 'ovario_esquerdo' },
   ],
 };
 export const MEASUREMENT_SIGNALS = {

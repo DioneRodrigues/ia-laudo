@@ -5,6 +5,7 @@
   const STAGES = { capture: 'Áudio capturado', storage: 'Áudio persistido', audio_storage: 'Áudio preservado no servidor', audio_validation: 'Validação do áudio', transcription: 'Transcrição', clinical_filter: 'Filtro clínico', measurements: 'Medidas processadas', commands: 'Comandos processados', insertion: 'Texto inserido no Eden', 'eden-editor': 'Inserção no Eden', eden_submission: 'Envio do relatório no Eden', context: 'Contexto do exame', 'command-processing': 'Comandos médicos' };
   const DIAGNOSIS = { ok: 'Áudio válido', silent: 'Nenhuma fala detectada', track_muted: 'Microfone sem áudio', track_ended: 'Microfone desconectado', too_short: 'Áudio muito curto', empty_blob: 'Gravação vazia', decode_failed: 'Análise local indisponível', unknown: MISSING };
   const AXES = { longitudinal: 'Longitudinal', anteroposterior: 'Ântero-posterior', transverse: 'Transversal' };
+  const STRUCTURES = { utero: 'Útero', ovario_direito: 'Ovário direito', ovario_esquerdo: 'Ovário esquerdo', endometrio: 'Endométrio' };
   const yesNo = value => value == null ? MISSING : value ? 'Sim' : 'Não';
   const decimal = value => typeof value === 'number' ? value.toLocaleString('pt-BR', { maximumFractionDigits: 3 }) : MISSING;
 
@@ -49,9 +50,10 @@
   function measurement(item) {
     const values = item.values || (item.value != null ? [item.value] : []);
     const unit = item.unit || '';
-    return el('article.record', el('div.record-head', el('strong.capitalize', item.structure?.replaceAll('_', ' ') || 'Estrutura não identificada'), el('span.figures', `${values.map(decimal).join(' × ')} ${unit}`)),
+    return el('article.record', el('div.record-head', el('strong.capitalize', STRUCTURES[item.structure] || item.structure?.replaceAll('_', ' ') || 'Estrutura não identificada'), el('span.figures', `${values.map(decimal).join(' × ')} ${unit}`)),
       item.axes && Object.keys(item.axes).length > 0 && el('p.hint', Object.entries(item.axes).map(([axis, value]) => `${AXES[axis] || axis}: ${decimal(value)} ${unit}`).join(' · ')),
-      Number.isFinite(item.volume) ? el('p', `Volume: ${decimal(item.volume)} ${item.volumeUnit || 'cm³'}`) : muted(`Volume: Não calculado. Motivo: ${item.calculation?.reason || MISSING}`),
+      Number.isFinite(item.volume) ? el('p', `Volume: ${decimal(item.volume)} ${item.volumeUnit || 'cm³'}`) :
+        item.volumeApplicable === false ? muted('Volume: Não aplicável') : muted(`Volume: Não calculado. Motivo: ${item.calculation?.reason || MISSING}`),
       item.volumeSource && el('p.hint', `Origem: ${item.volumeSource === 'physician_dictated' ? 'Informado pelo médico' : 'Calculado'}`),
       technical('Detalhes matemáticos', item.calculation || item));
   }
@@ -109,7 +111,8 @@
       section('Comandos identificados', medical.length ? el('ul.record-list', medical.map(medicalCommand)) : muted('Nenhum comando médico identificado.')),
       section('Comandos do sistema', system.length ? el('div.record-list', system.map(command => el('article.record', el('strong', command.label || command.id),
         el('p.hint', `Expressão detectada: "${command.detectedText}"`), el('p.hint', `Ação: ${command.action}`), el('p.hint', `Executado: ${command.executed ? 'Sim' : 'Não'}`)))) : muted('Nenhum comando do sistema identificado.')),
-      section('Medidas e cálculo de volume', measures.length ? el('div.record-list', measures.map(measurement)) : muted('Nenhuma medida identificada.')),
+      section('Medidas e cálculo de volume', measures.length ? el('div.record-list', measures.map(measurement)) : muted('Nenhuma medida identificada.'),
+        log.filterDetails?.measurementEvents?.length > 0 && technical('Eventos de medidas', log.filterDetails.measurementEvents)),
       audio,
       section('Etapas do processamento', steps(log.processing?.checkpoints)),
       log.attempts?.length > 0 && section('Histórico de tentativas', el('div.record-list', log.attempts.map(attempt =>
