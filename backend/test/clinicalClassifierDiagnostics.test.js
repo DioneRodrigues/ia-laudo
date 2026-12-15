@@ -27,7 +27,7 @@ for (const examName of ['', 'Tireoide']) test(`integração /transcribe → clas
   assert.equal(result.filterDetails.ignoredSegments, 1); assert.equal(result.filterDetails.includedSegments, 3);
   assert.equal(result.filteredText, segmentTranscription(text).slice(1).map(s => s.text).join(' '));
   assert.deepEqual(result.measurements.map(m => m.values), expected);
-  assert.ok(result.measurements.every(m => m.volume === undefined));
+  assert.deepEqual(result.measurements.map(m => m.volume), [7.53, 5.41, 6.67]);
   assert.deepEqual(saved.clinicalFilter, result.clinicalFilter);
 });
 test('endpoint de classificação registrado, schema válido e diagnósticos retornados', async t => {

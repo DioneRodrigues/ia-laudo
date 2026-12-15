@@ -24,7 +24,7 @@ for (const [text, structure, values] of [
   assert.ok(result.segments[0].clinicalScore >= 5);
   const prepared = prepareClinicalDictation(text, context, silent);
   assert.deepEqual(prepared.measurements[0].values, values); assert.equal(prepared.measurements[0].structure, structure);
-  assert.equal(prepared.measurements[0].volume, undefined); assert.equal(prepared.measurements[0].unit, null);
+  assert.equal(prepared.measurements[0].volumeSource, 'calculated'); assert.equal(prepared.measurements[0].unit, 'cm');
 });
 for (const text of ['Olá, tá?', 'Vamos lá, tá?', 'Olá, né?', 'Tudo bem, ok?', 'Você já fez cirurgia?', 'Você tem istmo medindo 2 por 3?', 'Eu tenho lobo direito 2 por 3.', '2 por 3 por 4?', 'Lobo direito, tá?']) {
   test(`não protege conversa/pergunta: ${text}`, () => assert.equal(filterClinicalDictation(text, context).segments[0].includeInReport, false));
@@ -59,9 +59,9 @@ test('spans mantêm decimais, repetições e acentos', () => {
   assert.ok(text.slice(hints[0].start, hints[0].end).startsWith('Lobo direito'));
   assert.equal(filterClinicalDictation(text, context).segments.filter(s => s.includeInReport).length, 2);
 });
-test('estrutura de tireoide não é inferida em exame mama ou desconhecido', () => {
+test('estrutura da tireoide falada é reconhecida em exame de mama ou desconhecido', () => {
   for (const exam of [{ examName: 'Mama' }, {}, { examName: 'Mama', examContext: 'tireoide' }]) {
-    assert.equal(filterClinicalDictation('Lobo direito, 2 por 3.', exam).segments[0].includeInReport, false);
+    assert.equal(filterClinicalDictation('Lobo direito, 2 por 3.', exam).segments[0].includeInReport, true);
   }
 });
 test('evidência clínica explícita supera somente pontuação', () => {

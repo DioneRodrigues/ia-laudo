@@ -1,44 +1,43 @@
-import { getMeasurementRule } from '../config/clinicalDictation.js';
+import { getMeasurementStructure } from '../config/measurementDetection.js';
 
-export function calculateMeasurements(measurements, examContext, { calculateVolume = false, events = [] } = {}) {
+export const VOLUME_FORMULA = { formula: 'ellipsoid', factor: 0.523 };
+
+function calculateMissingVolume(values, unit, decimals) {
+  const volume = values.reduce((product, value) => product * (unit === 'mm' ? value / 10 : value), VOLUME_FORMULA.factor);
+  return Number.isFinite(volume) ? Number(volume.toFixed(decimals)) : undefined;
+}
+
+export function calculateMeasurements(measurements, { events = [] } = {}) {
   const groups = new Map();
   for (const measurement of measurements) {
-    // Disjoint dictation for renal and other findings retains its existing per-measurement behavior.
-    const key = (examContext === 'tireoide' || examContext === 'transvaginal')
-      && getMeasurementRule(measurement.structure, examContext)?.calculateVolume
-      ? measurement.structure : measurement;
+    const key = measurement.singleton ? measurement.structure : measurement;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(measurement);
   }
   return [...groups.values()].map(group => {
     const complete = group.filter(item => item.values?.length === 3);
-    const provided = group.find(item => item.providedVolume !== undefined);
+    const provided = group.find(item => Number.isFinite(item.providedVolume));
     const measurement = provided?.values?.length === 3 ? provided : complete[0] || provided || group[0];
-    const { values, structure, unit } = measurement;
-    const rule = getMeasurementRule(structure, examContext);
+    const { values = [], structure, unit } = measurement;
+    const anatomy = getMeasurementStructure(structure);
     const event = code => events.push({ code, structure });
     const conflicting = complete.some(item => item.unit !== unit || item.values.some((value, index) => value !== values[index]));
-    const eligible = rule?.calculateVolume && rule.formula === 'ellipsoid'
-      && !conflicting && !measurement.suspiciousValue && !measurement.ambiguous
-      && measurement.type === 'dimensions3d' && values?.length === 3
-      && values.every(n => Number.isFinite(n) && n > 0) && ['cm', 'mm'].includes(unit);
-    const triggered = rule?.calculateVolume && (calculateVolume || !rule.requiresCommand);
-    const reference = eligible && (provided || triggered) ? Number(values.reduce((volume, value) => volume * (unit === 'mm' ? value / 10 : value), rule.factor)
-      .toFixed(rule.outputDecimals)) : undefined;
+    const valid = anatomy && !anatomy.linear && measurement.volumeApplicable !== false && !conflicting && !measurement.ambiguous && !measurement.suspiciousValue
+      && measurement.type === 'dimensions3d' && values.length === 3
+      && values.every(value => Number.isFinite(value) && value > 0) && ['cm', 'mm'].includes(unit);
+    const reference = valid ? calculateMissingVolume(values, unit, anatomy.family === 'rim' ? 1 : 2) : undefined;
 
     if (provided) {
-      if (triggered) event('VOLUME_CALCULATION_SKIPPED_ALREADY_PROVIDED');
+      event('VOLUME_CALCULATION_SKIPPED_ALREADY_PROVIDED');
       const { providedVolume, providedVolumeUnit } = provided;
       return { ...measurement, providedVolume, providedVolumeUnit, volume: providedVolume, volumeUnit: providedVolumeUnit,
         volumeSource: 'physician_dictated', volumeDetails: { value: providedVolume, unit: providedVolumeUnit, source: 'physician_dictated' },
         ...(reference !== undefined ? { calculatedReferenceVolume: reference, difference: Number((providedVolume - reference).toFixed(6)) } : {}) };
     }
-    if (examContext === 'transvaginal' && !rule?.calculateVolume) {
-      event('VOLUME_NOT_APPLICABLE');
-      return { ...measurement, volumeApplicable: false };
-    }
-    if (!eligible || !triggered) {
-      if (calculateVolume && structure?.endsWith('_tireoide') && values?.length < 3) event('VOLUME_CALCULATION_SKIPPED_INSUFFICIENT_DIMENSIONS');
+    if (reference === undefined) {
+      if (measurement.volumeApplicable === false) event('VOLUME_NOT_APPLICABLE');
+      else if (structure && values.length < 3) event('VOLUME_SKIPPED_INSUFFICIENT_DIMENSIONS');
+      else event('VOLUME_SKIPPED_NON_DIMENSIONAL_VALUES');
       return conflicting ? { ...measurement, ambiguous: true } : measurement;
     }
     event('VOLUME_CALCULATED');

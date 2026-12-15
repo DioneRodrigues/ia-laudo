@@ -3,18 +3,16 @@ import { segmentTranscription, buildFilteredText } from './clinicalSegmenter.js'
 import { detectMeasurements } from './measurementDetector.js';
 import { detectMedicalCommands } from './medicalCommandDetector.js';
 import { filterClinicalDictation } from './clinicalDictationFilter.js';
-import { parseMeasurements, renderMeasurements, joinMeasurementContinuation, detectBreastClockMeasurement, collectStructuredMeasurements, formatMeasurementNumber } from './measurementParser.js';
+import { renderMeasurements, detectBreastClockMeasurement, collectStructuredMeasurements } from './measurementParser.js';
 import { calculateMeasurements } from './measurementCalculator.js';
 import { NEXT_EXAM, normalizeClinical, PATIENT_MOVEMENT } from '../config/clinicalDictation.js';
 import { resolveExamContext } from '../config/examCatalog.js';
 export function prepareClinicalDictation(originalText, context = {}, logger = console, options = {}) {
   const examContext = context.resolvedExam ? context.resolvedExam.id : context.examContext ?? context.examContextId ?? resolveExamContext(context.examName).id;
-  const structured = ['tireoide', 'transvaginal'].includes(examContext);
   const originalSegments = segmentTranscription(originalText);
   const systemCommands = detectSystemCommands(originalText, originalSegments);
   const filterDetails = {};
-  let filteredText = originalText, measurementInput = originalText, structuredMeasurements;
-  const calculateVolume = systemCommands.some(c => c.action === 'calculate_volume');
+  let filteredText = originalText, structuredMeasurements = [];
   const measurementEvents = [];
   try {
     logger.info('[Eden Voice] Filtrando fala clínica');
@@ -40,9 +38,7 @@ export function prepareClinicalDictation(originalText, context = {}, logger = co
       ({ filteredText } = filterClinicalDictation(originalText, { ...context, examContext, systemCommands, protectedCommands: detection.commands, measurementHints }, filterDetails));
     }
     const segments = filterDetails.segments;
-    const measurementContext = { examContext };
-    const measurementParts = [];
-    for (const [index, segment] of segments.entries()) {
+    for (const segment of segments) {
       const location = detectBreastClockMeasurement(segment.text, examContext);
       if (location) {
         segment.classifierReason = segment.reason || segment.intent;
@@ -60,27 +56,18 @@ export function prepareClinicalDictation(originalText, context = {}, logger = co
         segment.reason = 'instruction';
         segment.includeInReport = false;
       }
-      const previous = segments[index - 1];
-      const joined = !structured && segment.intent !== 'instruction' && previous?.includeInReport && joinMeasurementContinuation(previous.text, segment.text, measurementContext);
-      if (joined) {
-        if (!segment.includeInReport) Object.assign(segment, { includeInReport: true, reason: 'clinical_measurement' });
-        measurementParts[measurementParts.length - 1] = joined;
-      } else if (segment.includeInReport) measurementParts.push(segment.text);
     }
-    if (structured) {
-      structuredMeasurements = collectStructuredMeasurements(segments, { examContext, calculateVolume }, measurementEvents);
-      for (const entry of structuredMeasurements) {
-        for (const index of entry.segmentIndexes) {
-          const segment = segments[index];
-          if (!segment.includeInReport) Object.assign(segment, { includeInReport: true, reason: 'clinical_measurement' });
-        }
+    structuredMeasurements = collectStructuredMeasurements(segments, { examContext }, measurementEvents);
+    for (const entry of structuredMeasurements) {
+      for (const index of entry.segmentIndexes) {
+        const segment = segments[index];
+        if (!segment.includeInReport) Object.assign(segment, { includeInReport: true, reason: 'clinical_measurement' });
       }
     }
     filteredText = segments.filter(segment => segment.includeInReport).map(segment => segment.text).join(' ');
     filterDetails.filteredText = filteredText;
     filterDetails.includedSegments = segments.filter(segment => segment.includeInReport).length;
     filterDetails.ignoredSegments = segments.length - filterDetails.includedSegments;
-    measurementInput = measurementParts.join(' ');
     logger.info(`[Eden Voice] Segmentos incluídos: ${filterDetails.includedSegments}`);
     logger.info(`[Eden Voice] Segmentos ignorados: ${filterDetails.ignoredSegments}`);
   } catch {
@@ -90,43 +77,10 @@ export function prepareClinicalDictation(originalText, context = {}, logger = co
   }
   let text = filteredText, measurements = [];
   try {
-    // Detect commands before consolidation, then remove their spans from the rendered report.
-    const base = structuredMeasurements ?? parseMeasurements(consumeSystemCommands(measurementInput), { examContext, calculateVolume, joinContinuations: false });
-    measurements = calculateMeasurements(base, examContext, { calculateVolume, events: measurementEvents });
-    if (structuredMeasurements) {
+    measurements = calculateMeasurements(structuredMeasurements, { events: measurementEvents });
+    if (!filterDetails.failed) {
       const parts = filterDetails.segments.map(segment => segment.includeInReport ? consumeSystemCommands(segment.text) : '');
-      for (const item of measurements) {
-        if (item.volumeSource === 'physician_dictated' || item.type !== 'dimensions3d' || item.ambiguous) continue;
-        const indexes = item.segmentIndexes;
-        const calculated = item.volumeSource === 'calculated';
-        if (examContext === 'transvaginal') {
-          const dimensionIndexes = item.dimensionSegmentIndexes || [];
-          if (dimensionIndexes.length > 1 && dimensionIndexes.every(index => /^(?:\d|(?:por|vezes|x)\s+\d)/iu.test(parts[index]))) {
-            parts[dimensionIndexes[0]] = `${item.values.map(formatMeasurementNumber).join(' x ')}${item.unit ? ` ${item.unit}` : ''}.`;
-            for (const index of dimensionIndexes.slice(1)) parts[index] = '';
-            if (calculated) parts[dimensionIndexes[0]] += ` Volume: ${formatMeasurementNumber(item.volume)} cm³.`;
-          } else if (calculated) {
-            const index = indexes.at(-1);
-            parts[index] = `${parts[index].replace(/[.,;]*$/u, '')}. Volume: ${formatMeasurementNumber(item.volume)} cm³.`;
-          }
-          continue;
-        }
-        const fragmented = indexes.length > 1;
-        const explicitPair = /\b(?:por|vezes|x)\b/u.test(parts[indexes[0]]);
-        if (!item.preserveWording && (calculated || fragmented && explicitPair)) {
-          const label = { lobo_direito_tireoide: 'Lobo direito', lobo_esquerdo_tireoide: 'Lobo esquerdo', istmo_tireoide: 'Istmo' }[item.structure];
-          const dimensions = item.values.map(formatMeasurementNumber).join(' x ');
-          parts[indexes[0]] = `${label} ${dimensions}${item.unit ? ` ${item.unit}` : ''}.`;
-          for (const index of indexes.slice(1)) parts[index] = '';
-        }
-        if (calculated) {
-          const index = item.preserveWording ? indexes.at(-1) : indexes[0];
-          parts[index] = `${parts[index].replace(/[.,;]*$/u, '')}. Volume: ${formatMeasurementNumber(item.volume)} cm³.`;
-        }
-      }
-      text = parts.filter(Boolean).join(' ');
-    } else {
-      text = renderMeasurements(consumeSystemCommands(measurementInput), measurements);
+      text = renderMeasurements(parts, measurements);
     }
     let volumeExecuted = false;
     for (const command of systemCommands) {

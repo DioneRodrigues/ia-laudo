@@ -77,6 +77,7 @@ export function sanitizePipeline(input) {
     commands: list(input.commands).map(command),
     systemCommands: list(input.systemCommands).map(c => ({ id: string(c?.id), label: string(c?.label), detectedText: string(c?.detectedText), action: string(c?.action), executed: bool(c?.executed), consumed: bool(c?.consumed) })),
     measurements: list(input.measurements).map(m => ({ structure: string(m?.structure), type: string(m?.type, 100), values: list(m?.values).slice(0, 10).map(number), value: number(m?.value), unit: string(m?.unit, 20), volume: number(m?.volume), volumeUnit: string(m?.volumeUnit, 20),
+      structureFamily: string(m?.structureFamily, 100), measurementAnatomy: string(m?.measurementAnatomy, 100), laterality: string(m?.laterality, 20),
       volumeSource: ['physician_dictated', 'calculated'].includes(m?.volumeSource) ? m.volumeSource : undefined,
       volumeApplicable: bool(m?.volumeApplicable),
       providedVolume: number(m?.providedVolume), providedVolumeUnit: string(m?.providedVolumeUnit, 20),

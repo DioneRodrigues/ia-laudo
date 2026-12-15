@@ -64,7 +64,7 @@ test('Second Look é mamário pelo catálogo, independentemente do ditado', () =
   assert.equal(resolveExamContext('Second Look', { examCode: '999999' }).id, 'mama');
 });
 
-test('Second Look mantém horário e distância e reconhece três dimensões sem calcular volume', () => {
+test('Second Look mantém horário e distância e calcula volume das três dimensões da lesão', () => {
   const context = { examName: 'Second Look' };
   const dimensions = [2.3, 0.6, 2];
   const fragments = 'Lesão nodular, junção dos quadrantes laterais, 9 horas. Um centímetro do mamilo. 2,3 por 0,6 por 2,0.';
@@ -73,7 +73,7 @@ test('Second Look mantém horário e distância e reconhece três dimensões sem
   const result = prepareClinicalDictation(text, context, silent);
   assert.match(result.text, /9 horas, a 1 centímetro do mamilo/);
   assert.deepEqual(result.measurements.map(m => m.values), [dimensions]);
-  assert.equal(result.measurements[0].volume, undefined);
+  assert.equal(result.measurements[0].volume, 1.44);
   assert.deepEqual(result.systemCommands, []);
 });
 

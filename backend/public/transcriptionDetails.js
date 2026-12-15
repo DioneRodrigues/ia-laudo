@@ -5,7 +5,8 @@
   const STAGES = { capture: 'Áudio capturado', storage: 'Áudio persistido', audio_storage: 'Áudio preservado no servidor', audio_validation: 'Validação do áudio', transcription: 'Transcrição', clinical_filter: 'Filtro clínico', measurements: 'Medidas processadas', commands: 'Comandos processados', insertion: 'Texto inserido no Eden', 'eden-editor': 'Inserção no Eden', eden_submission: 'Envio do relatório no Eden', context: 'Contexto do exame', 'command-processing': 'Comandos médicos' };
   const DIAGNOSIS = { ok: 'Áudio válido', silent: 'Nenhuma fala detectada', track_muted: 'Microfone sem áudio', track_ended: 'Microfone desconectado', too_short: 'Áudio muito curto', empty_blob: 'Gravação vazia', decode_failed: 'Análise local indisponível', unknown: MISSING };
   const AXES = { longitudinal: 'Longitudinal', anteroposterior: 'Ântero-posterior', transverse: 'Transversal' };
-  const STRUCTURES = { utero: 'Útero', ovario_direito: 'Ovário direito', ovario_esquerdo: 'Ovário esquerdo', endometrio: 'Endométrio' };
+  const STRUCTURES = { utero: 'Útero', ovario_direito: 'Ovário direito', ovario_esquerdo: 'Ovário esquerdo', endometrio: 'Endométrio',
+    lesao: 'Lesão', nodulo: 'Nódulo', colecao: 'Coleção', figado: 'Fígado', baco: 'Baço', coledoco: 'Colédoco' };
   const yesNo = value => value == null ? MISSING : value ? 'Sim' : 'Não';
   const decimal = value => typeof value === 'number' ? value.toLocaleString('pt-BR', { maximumFractionDigits: 3 }) : MISSING;
 

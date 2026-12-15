@@ -56,7 +56,7 @@ test('não calcula dimensões insuficientes ou comando negado', () => {
 });
 test('transcrição real preserva istmo e calcula os dois lobos', () => {
   const result = prepareClinicalDictation('Chega mais pra cá um pouquinho. Vou olhar pro alto. Lobo direito, 4,0, 0,9, 1,0. Lobo esquerdo, 4,0, 1,0, 1,1. Istmo, 1,0. Calcular o volume.', context, logger);
-  assert.deepEqual(result.measurements.map(m => m.volume), [1.88, 2.3]);
+  assert.deepEqual(result.measurements.map(m => m.volume), [1.88, 2.3, undefined]);
   assert.equal(result.systemCommands[0].executed, true);
   assert.match(result.text, /Istmo, 1,0/);
   assert.doesNotMatch(result.text, /Calcular|Chega mais|olhar pro alto/);

@@ -131,7 +131,7 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
     assert.equal(result.hints.length, 3); assert.equal(result.hints[0].suspiciousValue, true);
     assert.equal(result.measurements[0].values[0], 55.2);
     assert.deepEqual(result.reasons, ['clinical_measurement', 'clinical_measurement', 'clinical_measurement']);
-    assert.ok(result.measurements.every(m => m.volume === undefined));
+    assert.deepEqual(result.measurements.map(m => m.volume), [undefined, 10.54, 8.32]);
   });
   await t.test('comandos protegidos e negados: recuperação v1 e histórico', async () => {
     await prepare();

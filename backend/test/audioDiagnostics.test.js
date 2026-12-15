@@ -123,7 +123,7 @@ test('admin mantém filtro, comandos e matemática sem mudar calculador', () => 
   assert.equal(log.clinicalFilter.mode, 'deterministic_fallback'); assert.equal(log.clinicalFilter.fallbackReason, 'AI_CLASSIFIER_TIMEOUT');
   assert.equal(log.commands[0].alias, 'siliconoma'); assert.equal(log.commands[0].replacement, 'Texto.');
   assert.equal(log.measurements[0].calculation.factor, .523); assert.equal(log.measurements[0].calculation.result, 118.7);
-  assert.equal(log.measurements[1].calculation.calculated, false); assert.equal(log.measurements[1].calculation.reason, 'regra não habilitada');
+  assert.equal(log.measurements[1].calculation.calculated, false); assert.equal(log.measurements[1].calculation.reason, 'contexto, unidade ou dimensões não elegíveis');
 });
 
 test('HTTP: monitoring sem áudio, multipart e retorno de status compartilham diagnóstico e código', async t => {

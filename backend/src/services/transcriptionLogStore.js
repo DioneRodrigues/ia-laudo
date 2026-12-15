@@ -1,6 +1,6 @@
 import { sanitizeMonitoring, sanitizePipeline, createProcessingError } from './monitoringMetadata.js';
 import { MEDICAL_COMMANDS } from './commandProcessor.js';
-import { getMeasurementRule, getStructureMeasurementRule } from '../config/clinicalDictation.js';
+import { VOLUME_FORMULA } from './measurementCalculator.js';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 export const MAX_LOG_ENTRIES = 100;
@@ -116,11 +116,11 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
       log.clinicalFilter = clinicalFilter;
       log.systemCommands = systemCommands || [];
       log.measurements = (measurements || []).map(m => {
-        const rule = log.exam.contextId ? getMeasurementRule(m.structure, log.exam.contextId) : getStructureMeasurementRule(m.structure);
+        const rule = m.structure && m.volumeApplicable !== false && (m.type === 'dimensions3d' || Number.isFinite(m.volume)) ? VOLUME_FORMULA : null;
         return { ...m, calculation: { calculated: m.volumeSource !== 'physician_dictated' && Number.isFinite(m.volume), source: m.volumeSource,
           providedVolume: m.providedVolume, calculatedReferenceVolume: m.calculatedReferenceVolume, difference: m.difference, formula: rule?.formula || null, factor: rule?.factor ?? null,
           inputValues: m.values, inputUnit: m.unit, result: m.volume ?? null, unit: m.volumeUnit || null,
-          reason: Number.isFinite(m.volume) ? null : m.volumeApplicable === false ? 'não aplicável' : !rule?.calculateVolume ? 'regra não habilitada' : m.values?.length !== 3 ? 'dimensões insuficientes' : 'contexto, unidade ou dimensões não elegíveis' } };
+          reason: Number.isFinite(m.volume) ? null : m.volumeApplicable === false ? 'não aplicável' : !m.structure ? 'estrutura não identificada' : m.values?.length !== 3 ? 'dimensões insuficientes' : 'contexto, unidade ou dimensões não elegíveis' } };
       });
       log.transcription.finishedAt = new Date().toISOString();
       log.transcription.durationMs = Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : 0;

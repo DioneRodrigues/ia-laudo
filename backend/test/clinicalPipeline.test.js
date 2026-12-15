@@ -24,7 +24,7 @@ test('mistura preserva original e exclui conversas', () => {
   assert.equal(result.filterDetails.segments.map(s => s.text).join(' '), original);
   assert.equal(result.filterDetails.ignoredSegments, 2);
 });
-const measure = (text, examContext = 'abdome') => calculateMeasurements(parseMeasurements(text, { examContext }), examContext);
+const measure = (text, examContext = 'abdome') => calculateMeasurements(parseMeasurements(text, { examContext }));
 test('colédoco linear sem volume', () => {
   const [m] = measure('Colédoco mede 3,3 milímetros');
   assert.equal(m.value, 3.3); assert.equal(m.unit, 'mm'); assert.equal(m.volume, undefined);
@@ -45,8 +45,8 @@ test('números por extenso', () => {
 for (const text of ['Rim direito 2 x 3 cm', '2 x 3 x 4 cm', 'distando 3 cm do mamilo', 'Rim direito 2 longitudinal, 3 AP, 4 AP', 'Rim direito 2 x 3 x 4 x 5 cm', 'Rim direito 0 x 3 x 4 cm', 'Rim direito 2 cm longitudinal, 3 mm AP, 4 cm transversal', 'Rim direito e rim esquerdo 2 x 3 x 4 cm']) {
   test(`sem volume inseguro: ${text}`, () => assert.ok(measure(text).every(m => m.volume === undefined)));
 }
-test('exame incorreto e desconhecido não autorizam volume', () => {
-  for (const exam of ['mama', null]) assert.equal(measure('Rim direito 2 x 3 x 4 cm', exam)[0].volume, undefined);
+test('a anatomia falada permite medir rim em exame de mama ou desconhecido', () => {
+  for (const exam of ['mama', null]) assert.equal(measure('Rim direito 2 x 3 x 4 cm', exam)[0].volume, 12.6);
 });
 test('mm convertido para cm³', () => assert.equal(measure('Rim direito 110 x 43 x 48 mm')[0].volume, 118.7));
 test('exemplo real misto: ambos os rins', () => {
@@ -60,11 +60,11 @@ test('normaliza separadores e números por extenso na saída', () => {
 });
 test('janela anterior de estrutura sem transferir contexto entre órgãos', () => {
   assert.equal(measure('Rim direito. 11 longitudinal, 4,3 AP, 4,8 transversal.')[0].volume, 118.7);
-  assert.equal(measure('Rim direito. Cisto. 2 x 3 x 4 cm.')[0].volume, undefined);
+  assert.deepEqual(measure('Rim direito. Cisto. 2 x 3 x 4 cm.').map(m => [m.structure, m.volume]), [['cisto', 12.55]]);
 });
 
 test('lesão renal e dimensão negativa não geram volume do rim', () => {
-  for (const text of ['Rim direito com cisto 2 x 3 x 4 cm', 'Rim direito -2 x 3 x 4 cm']) assert.equal(measure(text)[0].volume, undefined);
+  for (const text of ['Rim direito com cisto 2 x 3 x 4 cm', 'Rim direito -2 x 3 x 4 cm']) assert.ok(measure(text).every(m => m.volume === undefined));
 });
 
 test('trecho mamário incerto sobrevive à classificação como instruction sem recuperar número ausente', () => {
@@ -145,7 +145,7 @@ test('reproduz a gravação segmentada com comando no fim da frase do istmo', ()
     const result = prepareThyroid(input.join('\n'), options);
     assert.deepEqual(result.measurements.map(m => m.values), [[4.4, 1.1, 1.7], [4.2, 1, 1.7], [2.3, 1.6, 0.2]]);
     assert.deepEqual(result.measurements.map(m => m.volume), [4.3, 3.73, 0.38]);
-    assert.match(result.text, /Istmo medindo 2,3 cm, 1,6 cm, 0,2 cm\./);
+    assert.match(result.text, /Istmo medindo 2,3 x 1,6 x 0,2 cm\./);
     assert.doesNotMatch(result.text, / e (?:do|calcula)|do tireoide/i);
     assert.equal(result.filterDetails.measurementEvents.filter(e => e.code === 'MEASUREMENT_CONTINUATION').length, 2);
   }
@@ -197,14 +197,14 @@ test('nova estrutura, Doppler, conclusão e comandos encerram continuidade', () 
     const result = prepareThyroid(`Lobo direito 4,4 por 1,1. ${interruption} Por 1,7. ${command}`);
     assert.deepEqual(result.measurements.map(m => m.values), [[4.4, 1.1]]);
     assert.equal(result.measurements[0].volume, undefined);
-    assert.ok(result.filterDetails.measurementEvents.some(e => e.code === 'VOLUME_CALCULATION_SKIPPED_INSUFFICIENT_DIMENSIONS'));
+    assert.ok(result.filterDetails.measurementEvents.some(e => e.code === 'VOLUME_SKIPPED_INSUFFICIENT_DIMENSIONS'));
     if (/PS|ED|Fluxo/.test(interruption)) assert.ok(result.filterDetails.measurementEvents.some(e => e.code === 'MEASUREMENT_DOPPLER_EXCLUDED'));
   }
 });
 
-test('sem comando, dimensões permanecem disponíveis e só o volume médico é reconhecido', () => {
+test('sem comando, calcula os volumes ausentes e preserva o volume médico', () => {
   const result = prepareThyroid(`${right}. ${left}, volume 3,7. ${isthmus}.`);
-  assert.deepEqual(result.measurements.map(m => m.volume), [undefined, 3.7, undefined]);
+  assert.deepEqual(result.measurements.map(m => m.volume), [4.3, 3.7, 0.38]);
 });
 
 test('repetição da estrutura calcula uma vez e dimensões conflitantes não são combinadas', () => {
@@ -274,7 +274,7 @@ for (const [input, structure, values, volume] of [
   assert.equal(result.systemCommands.length, 0);
   for (const measurements of [
     result.measurements,
-    calculateMeasurements(parseMeasurements(input, transvaginal), 'transvaginal'),
+    calculateMeasurements(parseMeasurements(input, transvaginal)),
   ]) {
     assert.deepEqual(measurements.map(m => [m.structure, m.values, m.unit, m.volume, m.volumeSource]),
       [[structure, values, unit, volume, 'calculated']]);
@@ -310,10 +310,11 @@ test('transvaginal exige três dimensões válidas com unidades compatíveis', (
   assert.deepEqual(uterus.values, [8.1, 4.6]);
   assert.equal(uterus.volume, undefined);
   for (const input of ['Útero 8,1 por 4,6 por 0.', 'Útero 8,1 cm por 4,6 mm por 6,0.',
-    'Útero 8,1 por 4,6 por 6,0 por. 5,0.', 'Mioma 2 por 3 por 4 cm.', 'Útero com mioma medindo 2 por 3 por 4 cm.']) {
+    'Útero 8,1 por 4,6 por 6,0 por. 5,0.']) {
     assert.ok(prepareTransvaginal(input).measurements.every(m => m.volume === undefined), input);
   }
-  assert.ok(measure('Útero 8,1 por 4,6 por 6,0.', 'abdome').every(m => m.volume === undefined));
+  assert.equal(measure('Útero 8,1 por 4,6 por 6,0.', 'abdome')[0].volume, 116.92);
+  assert.deepEqual(measure('Útero com mioma medindo 2 por 3 por 4 cm.', 'abdome').map(m => [m.structure, m.volume]), [['mioma', 12.55]]);
 });
 
 test('transvaginal não atravessa conclusão, próximo exame ou achado concorrente', () => {
@@ -366,4 +367,67 @@ test('transvaginal reproduz os trechos fornecidos da gravação 5f40e85e-30df-49
     for (const code of ['MEASUREMENT_STRUCTURE_STARTED', 'MEASUREMENT_CONTINUATION', 'MEASUREMENT_STRUCTURE_COMPLETED',
       'VOLUME_CALCULATED', 'VOLUME_NOT_APPLICABLE']) assert.ok(events.includes(code), code);
   }
+});
+
+test('caso 47d6baa9-3aae-4cb4-b584-b8e1a3a136e4: anatomia tireoidiana em exame de mama', () => {
+  const input = 'Lobo direito, 2,5 por 4,0 por 3,8. O lobo esquerdo, 2,5 por 4,2 por 3,8. Istmo, 1,0 por 2,3 por 4,5.';
+  const medicalCommands = [{ id: 'lobo', aliases: ['lobo direito'], exams: ['tireoide'] }];
+  const classification = { segments: segmentTranscription(input).map(({ id }) => ({ id, include: false, reason: 'unknown' })) };
+  for (const options of [{}, { classification }]) {
+    const r = prepareClinicalDictation(input, { examName: 'Mama', medicalCommands }, silent, options);
+    assert.deepEqual(r.measurements.map(m => [m.structure, m.measurementAnatomy, m.volume, m.volumeSource]), [
+      ['lobo_direito_tireoide', 'tireoide', 19.87, 'calculated'],
+      ['lobo_esquerdo_tireoide', 'tireoide', 20.87, 'calculated'],
+      ['istmo_tireoide', 'tireoide', 5.41, 'calculated'],
+    ]);
+    assert.deepEqual(r.filterDetails.commandCandidates, []);
+    assert.deepEqual(r.systemCommands, []);
+    assert.equal(r.text.match(/Volume:/g).length, 3);
+  }
+});
+
+test('rim: continuação lateral, medições fragmentadas e volume ditado separado', () => {
+  const lateral = prepareClinicalDictation('Rim direito, dimensão 2,4 por 5,2 por 3,1. E esquerdo, 1,4 por 2,2 por 2,3.', {}, silent);
+  assert.deepEqual(lateral.measurements.map(m => [m.structure, m.values, m.volume]), [
+    ['rim_direito', [2.4, 5.2, 3.1], 20.2], ['rim_esquerdo', [1.4, 2.2, 2.3], 3.7],
+  ]);
+  for (const input of ['Rim direito, 2,5. 4,2. 2,3.', 'Rim direito. 2,5. 4,2. 2,3.']) {
+    const r = prepareClinicalDictation(input, {}, silent);
+    assert.deepEqual(r.measurements[0].values, [2.5, 4.2, 2.3]);
+    assert.match(r.text, /2,5 x 4,2 x 2,3 cm/);
+    assert.equal(r.filterDetails.measurementEvents.some(e => e.code === 'MEASUREMENT_CONTINUATION'), true);
+  }
+  for (const [suffix, expected] of [[', volume 20 centímetros cúbicos.', 20], ['. Volume 20,2.', 20.2]]) {
+    const r = prepareClinicalDictation(`Rim direito 2,4 por 5,2 por 3,1${suffix}`, {}, silent);
+    const [m] = r.measurements;
+    assert.equal(m.volume, expected);
+    assert.equal(m.providedVolume, expected);
+    assert.equal(m.volumeSource, 'physician_dictated');
+    assert.equal(r.text.match(/\bvolume\b/gi).length, 1);
+  }
+  const r = prepareClinicalDictation('Cisto volume 4 cm³.', {}, silent);
+  assert.deepEqual(r.measurements.map(m => [m.structure, m.type, m.volume, m.volumeSource]), [['cisto', 'volume', 4, 'physician_dictated']]);
+});
+
+test('nódulos independentes calculam separadamente e a lateralidade segue a família', () => {
+  const r = prepareClinicalDictation('Nódulo sólido medindo 2 por 3 por 4. Nódulo 1 por 2 por 3. Ovário direito 2 por 2 por 2. E esquerdo 1 por 2 por 3. Lobo direito 2 por 2 por 2. E esquerdo 1 por 2 por 3.', {}, silent);
+  assert.deepEqual(r.measurements.map(m => m.structure), ['nodulo', 'nodulo', 'ovario_direito', 'ovario_esquerdo', 'lobo_direito_tireoide', 'lobo_esquerdo_tireoide']);
+  assert.deepEqual(r.measurements.map(m => m.volume), [12.55, 3.14, 4.18, 3.14, 4.18, 3.14]);
+});
+
+test('medida da lesão exclui localização e números clínicos sem dimensão', () => {
+  const r = prepareClinicalDictation('Lesão às 9 horas, 1 cm do mamilo, medindo 2,3 por 0,6 por 2,0.', { examName: 'Mama' }, silent);
+  assert.deepEqual(r.measurements.map(m => [m.structure, m.values, m.volume]), [['lesao', [2.3, 0.6, 2], 1.44]]);
+  assert.match(r.text, /9 horas, 1 cm do mamilo/);
+  const after = prepareClinicalDictation('Lesão medindo 2,3 por 0,6 por 2,0, a 1 cm do mamilo, às 9 horas.', {}, silent);
+  assert.deepEqual(after.measurements[0].values, [2.3, 0.6, 2]);
+  assert.equal(after.measurements[0].volume, 1.44);
+  for (const input of ['Às 9 horas da mama direita.', '1 cm do mamilo.', 'PS 10,2 e IR 0,67.', 'TI-RADS 3.',
+    'Lesão 2,4 por 3,1.', 'Endométrio 8 mm.', 'Cisto 2,5. Glicemia 4,2. 2,3.', 'Lesão data 2 por 3 por 4.',
+    'Rim direito 2 por 3. Conclusão normal. E esquerdo 1 por 2 por 3.']) {
+    assert.ok(prepareClinicalDictation(input, {}, silent).measurements.every(m => m.volume === undefined), input);
+  }
+  const short = prepareClinicalDictation('Lesão 2,4 por 3,1.', {}, silent);
+  assert.ok(short.filterDetails.measurementEvents.some(e => e.code === 'VOLUME_SKIPPED_INSUFFICIENT_DIMENSIONS'));
+  assert.ok(r.filterDetails.measurementEvents.some(e => e.code === 'VOLUME_SKIPPED_NON_DIMENSIONAL_VALUES'));
 });
