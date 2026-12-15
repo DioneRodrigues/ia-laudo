@@ -161,17 +161,18 @@ test('HTTP: monitoring sem áudio, multipart e retorno de status compartilham di
 });
 
 const thyroidDictation = 'Lobo direito, 4,1 por 1,7. Por 1,6. Istmo. Lobo esquerdo. Chammas 2. Nódulo sólido-cístico TI-RADS 3.';
-const thyroidSnapshot = { identity: { patientId: 'patient-1', accessionNumber: 'accession-1', studyId: 'study-1' }, examName: 'Tireoide ou escroto com Doppler' };
+const thyroidSnapshot = { identity: { patientId: 'patient-1', accessionNumber: 'accession-1', studyId: 'study-1', studyInstanceUID: '1.2.840.1' }, examName: 'Tireoide ou escroto com Doppler' };
 
 for (const [name, change, expected] of [
   ['descrição ambígua e ditado de tireoide', {}, null],
-  ['outro paciente com o mesmo nome', { identity: { patientId: 'patient-2' } }, 'PATIENT_CHANGED'],
-  ['outro accession no mesmo paciente', { identity: { accessionNumber: 'accession-2' } }, 'ACCESSION_CHANGED'],
-  ['outro estudo no mesmo paciente', { identity: { studyId: 'study-2' } }, 'STUDY_CHANGED'],
+  ['outro paciente com o mesmo nome', { identity: { patientId: 'patient-2' } }, 'MISMATCH_PATIENT'],
+  ['outro accession no mesmo paciente', { identity: { accessionNumber: 'accession-2' } }, 'MISMATCH_EXAM'],
+  ['outro Study Instance UID no mesmo paciente', { identity: { studyInstanceUID: '1.2.840.2' } }, 'MISMATCH_EXAM'],
+  ['outro estudo no mesmo paciente', { identity: { studyId: 'study-2' } }, 'MISMATCH_EXAM'],
   ['variante do nome de tireoide', { examName: 'US Tireoide com Doppler' }, null],
   ['procedimento estruturado de mama', { clinical: { bodyPart: 'BREAST' } }, 'EXAM_CONTEXT_CHANGED'],
-  ['sem identificação original', { legacy: true }, 'EXAM_IDENTITY_UNAVAILABLE'],
-  ['troca durante o checkpoint anterior à escrita', { race: true }, 'PATIENT_CHANGED'],
+  ['sem identificação original', { legacy: true }, 'ORIGINAL_IDENTITY_INSUFFICIENT'],
+  ['troca durante o checkpoint anterior à escrita', { race: true }, 'MISMATCH_PATIENT'],
 ]) test(`inserção segura: ${name}`, async () => {
   const context = await harness(), EV = context.EdenVoice;
   for (const script of ['content/patientContext.js', 'services/commandProcessor.generated.js', 'services/recordingProcessor.js']) {
@@ -215,7 +216,7 @@ for (const [name, change, expected] of [
   assert.equal(result.processing.lastError?.technical.reason ?? null, expected);
   if (expected) {
     assert.equal(result.processing.lastError.stage, 'context');
-    assert.equal(result.processing.lastError.code, expected === 'EXAM_CONTEXT_CHANGED' ? expected : 'CONTEXT_MISMATCH');
+    assert.equal(result.processing.lastError.code, expected === 'EXAM_CONTEXT_CHANGED' ? expected : change.legacy ? 'EXAM_IDENTITY_UNAVAILABLE' : 'CONTEXT_MISMATCH');
     assert.equal(result.audio.blob, audio);
     assert.equal(result.transcription.originalText, thyroidDictation);
     assert.equal(result.transcription.processedText, clinical.text);
@@ -233,7 +234,7 @@ for (const [name, change, expected] of [
 test('PACS confirma o vínculo entre paciente e UUID do estudo na sessão atual', async () => {
   const context = await harness();
   const studyId = '2b04d34e-e759-416f-9878-9a46d0db8cf2';
-  const exam = { dataset: { accessionNumber: 'ACC-09', studyInstanceUid: '1.2.840.1', procedureCode: 'THYROID' },
+  const exam = { dataset: { studyId, accessionNumber: 'ACC-09', studyInstanceUid: '1.2.840.1', procedureCode: 'THYROID' },
     textContent: 'Tireoide ou escroto com Doppler', closest: () => null };
   context.location = { href: `https://pacs.evacenter.com/viewer/${studyId}` };
   context.document = { querySelector: selector => selector === '[data-testid="study-reason-trigger"]' ? exam : null };
@@ -257,7 +258,14 @@ test('PACS confirma o vínculo entre paciente e UUID do estudo na sessão atual'
   assert.equal(initial.clinical.procedureCode, 'THYROID');
   context.fetch = async () => { throw new Error('Sessão indisponível'); };
   const unavailable = await EV.captureExamSnapshot();
-  assert.equal(EV.compareExamIdentity(initial.identity, unavailable.identity), 'EXAM_IDENTITY_UNAVAILABLE');
+  assert.equal(EV.compareExamIdentity(initial.identity, unavailable.identity).status, 'UNAVAILABLE');
+  assert.equal(unavailable.captureReason, 'PACS_STUDY_LOOKUP_UNAVAILABLE');
+  // O header e os IDs opcionais podem desaparecer sem invalidar o vínculo PACS.
+  context.document.querySelector = () => null;
+  context.fetch = async () => ({ ok: true, json: async () => ({ data: { study: { id: studyId, patient: { id: 'patient-verified' } } } }) });
+  const minimized = await EV.captureExamSnapshot();
+  assert.equal(EV.compareExamIdentity(initial.identity, minimized.identity).status, 'MATCH');
+  assert.equal(minimized.source, 'pacs_study');
 });
 
 test('monitoramento reúne tentativas e eventos sem deixar evento atrasado vencer', () => {
@@ -309,3 +317,96 @@ test('arquivamento reutiliza a persistência autenticada e não chama o transcri
   assert.equal(persisted, 1);
   assert.equal(transcribed, 0);
 });
+
+for (const scenario of ['transient', 'unavailable', 'navigation']) {
+  test(`identidade do abdome durante a transcrição e revalidação: ${scenario}`, async () => {
+    const context = await harness(), EV = context.EdenVoice;
+    for (const script of ['content/patientContext.js', 'services/commandProcessor.generated.js', 'services/recordingProcessor.js']) {
+      vm.runInContext(await source(`extension/${script}`), context);
+    }
+    const original = { identity: { patientId: 'patient-1', studyId: 'study-1', accessionNumber: 'accession-1' },
+      examName: 'Abdome total', examContextId: 'abdome', source: 'structured_dom', capturedAt: '2026-12-15T10:00:00Z' };
+    const same = { ...original, identity: { patientId: 'patient-1', studyId: 'study-1' }, examName: 'US Abdome total' };
+    const empty = { identity: {}, source: 'unavailable', captureReason: 'PACS_STUDY_LOOKUP_UNAVAILABLE' };
+    const commands = [{ id: 'figado', executed: true }, { id: 'biliar', executed: true }];
+    const processedText = 'Fígado em grau discreto. Vesícula biliar: Ausente.';
+    let row = { id: 'd71f564c-6413-47ac-b8e9-c6604c96982c', status: 'pending', exam: { name: original.examName },
+      patient: {}, recording: {}, identityAtStart: original, audio: { blob: blob(), diagnostics: { valid: true, status: 'ok' } }, transcription: {} };
+    let uploads = 0, captures = 0, inserts = 0, restored = false, notifyGuard;
+    const reports = [];
+    EV.CONFIG = { AUTO_SUBMIT: false, REQUEST_TIMEOUT_MS: 5000 };
+    EV.AUDIO_RETENTION = { MAX_AUTO_RETRIES: 3 };
+    EV.captureContext = () => ({});
+    EV.contextIsCurrent = () => true;
+    EV.getExamSnapshot = () => same;
+    EV.captureExamSnapshot = async () => {
+      captures++;
+      if (!restored && (scenario === 'unavailable' || scenario === 'transient' && captures === 1)) return empty;
+      return same;
+    };
+    EV.watchExamIdentity = (_, callback) => {
+      notifyGuard = callback;
+      return () => { notifyGuard = null; };
+    };
+    EV.PersonalCommands = { load: async () => assert.fail('Os comandos já preparados devem ser reaproveitados.') };
+    EV.AudioStore = {
+      claim: async () => true, release: async () => {}, getRecording: async () => row,
+      getRecentRecordings: async () => [], cleanupRecordings: async () => {},
+      updateRecording: async (_, patch) => {
+        row = { ...row, ...patch, processing: { ...row.processing, ...patch.processing } };
+        return row;
+      },
+    };
+    EV.ApiClient = { request: async ({ path, json }) => {
+      if (path === '/monitoring') { reports.push(json); return { ok: true }; }
+      assert.equal(path, '/transcribe');
+      assert.equal(++uploads, 1);
+      if (scenario === 'navigation') {
+        const other = { ...same, identity: { patientId: 'patient-1', studyId: 'study-2' } };
+        notifyGuard(other, EV.observeExamIdentity(original, other));
+        // O usuário voltou antes de a transcrição ficar pronta.
+      }
+      return { ok: true, data: { success: true, text: processedText, originalText: 'Fígado em grau discreto. Vesícula biliar não visualizada.',
+        exam: { contextId: 'abdome' }, pipelineVersion: 5, medicalCommands: commands } };
+    } };
+    EV.insertTextIntoEden = async (text, _, validate) => {
+      assert.equal(text, processedText);
+      assert.equal(validate(), true);
+      inserts++;
+    };
+
+    const first = await EV.RecordingProcessor.processRecording(row.id);
+    if (scenario === 'transient') {
+      assert.equal(first.status, 'success');
+      assert.equal(captures, 3);
+      assert.ok(first.processing.identityEvents.some(e => e.code === 'EXAM_IDENTITY_MATCH' && e.attempts === 2));
+    } else {
+      assert.equal(first.status, 'failed');
+      assert.equal(inserts, 0);
+      assert.equal(first.transcription.processedText, processedText);
+      assert.equal(first.commands, commands);
+      assert.equal(first.processing.retryDecision, 'revalidate_exam');
+      assert.equal(EV.canRevalidateRecording(first), true);
+      if (scenario === 'unavailable') {
+        assert.equal(captures, 3);
+        assert.equal(first.processing.lastError.code, 'EXAM_IDENTITY_UNAVAILABLE');
+        assert.equal(first.processing.identityResult.status, 'UNAVAILABLE');
+      } else {
+        assert.equal(first.processing.lastError.code, 'CONTEXT_MISMATCH');
+        assert.equal(first.processing.identityResult.reason, 'MISMATCH_EXAM');
+        assert.equal(first.examIdentityInvalidation.navigationReason, 'EXAM_CHANGED_DURING_PROCESSING');
+      }
+      restored = true;
+      const result = await EV.RecordingProcessor.processRecording(row.id);
+      assert.equal(result.status, 'success');
+      assert.ok(result.processing.identityEvents.some(e => e.code === 'EXAM_IDENTITY_REVALIDATED'));
+    }
+    assert.equal(inserts, 1);
+    assert.equal(uploads, 1);
+    const metadata = sanitizeMonitoring(reports.at(-1));
+    assert.equal(metadata.examSnapshot.identity.patientId, 'patient-1');
+    assert.equal(metadata.processing.identityCurrent.identity.studyId, 'study-1');
+    assert.equal(metadata.processing.identityResult.status, 'MATCH');
+    assert.equal(metadata.processing.identityBeforeInsert.examName, 'US Abdome total');
+  });
+}

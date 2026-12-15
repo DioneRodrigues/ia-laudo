@@ -155,7 +155,7 @@
       error.hidden = !row.processing?.lastError; error.textContent = row.processing?.lastError?.message || '';
       warning.hidden = !!row.exam?.contextId; warning.textContent = 'Contexto: Não identificado. Comandos específicos desabilitados.';
       retry.hidden = row.status === 'success' || row.processing?.lastError?.code === 'TRANSCRIPTION_EMPTY' || row.processing?.lastError?.code?.startsWith('AUDIO_'); retry.disabled = isBusy; remove.disabled = isBusy;
-      retry.setAttribute('aria-busy', String(isBusy)); setButton(retry, isBusy ? 'Reprocessando…' : row.status === 'auth_required' ? 'Processar gravação pendente' : 'Reprocessar', 'retry');
+      retry.setAttribute('aria-busy', String(isBusy)); setButton(retry, isBusy ? 'Reprocessando…' : EV.canRevalidateRecording(row) ? 'Verificar exame novamente' : row.status === 'auth_required' ? 'Processar gravação pendente' : 'Reprocessar', 'retry');
       original.replaceChildren(); appendHighlightedText(original, row.transcription?.originalText, row.commands);
       processed.textContent = row.transcription?.processedText || '';
       const describeSegment = (s) => `${s.text} — ${s.reason || s.intent}${s.commandCandidates?.length ? '\n' + s.commandCandidates.map((c) => `Comando candidato: ${c.id} · Negado: ${c.negated ? 'sim' : 'não'} · Protegido: ${c.negated ? 'não' : 'sim'}`).join('\n') : ''}`;

@@ -1,6 +1,6 @@
 (() => {
   const EV = globalThis.EdenVoice;
-  const allowed = new Set(['saveRecording', 'getRecording', 'updateRecording', 'deleteRecording', 'getRecentRecordings', 'cleanupRecordings', 'recoverInterruptedRecordings', 'claim', 'release']);
+  const allowed = new Set(['beginRecording', 'saveRecording', 'getRecording', 'updateRecording', 'deleteRecording', 'getRecentRecordings', 'cleanupRecordings', 'recoverInterruptedRecordings', 'claim', 'release']);
   let connected = false;
   window.addEventListener('message', async (event) => {
     if (event.source !== parent || event.origin !== 'https://pacs.evacenter.com' || event.data?.type !== 'eden-audio-connect' || !event.ports[0]) return;
@@ -20,7 +20,9 @@
           const current = await chrome.runtime.sendMessage({ type: 'eden-voice:auth', action: 'current' });
           const owner = current?.user?.id;
           if (owner) owners.add(owner);
-          if (method === 'saveRecording') {
+          if (method === 'beginRecording') {
+            if (!owner || owner !== args[0]?.ownerUserId) throw new Error('Autenticação necessária para iniciar esta gravação.');
+          } else if (method === 'saveRecording') {
             // A capture begun before logout may still finish saving on this private channel.
             if (!owners.has(args[0]?.ownerUserId)) throw new Error('Autenticação necessária para salvar esta gravação.');
           } else if (['getRecording', 'deleteRecording', 'updateRecording'].includes(method)) {
@@ -30,7 +32,7 @@
             if (method === 'updateRecording') { delete args[1].ownerUserId; delete args[1].id; }
           }
           result = await EV.AudioStore[method](...args);
-          if (method === 'getRecentRecordings') result = result.filter(row => owner && row.ownerUserId === owner);
+          if (method === 'getRecentRecordings') result = result.filter(row => owner && row.ownerUserId === owner && row.status !== 'recording');
         }
         else throw new Error('Operação não autorizada.');
         // Lists/checkpoint acknowledgements carry metadata only; playback loads a single Blob on demand.

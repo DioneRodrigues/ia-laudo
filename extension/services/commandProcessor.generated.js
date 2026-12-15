@@ -244,34 +244,40 @@
     tireoide: /^istmo[,: ]+\d+(?:[.,]\d+)?[.!]?$/,
     abdome: /^(rim|figado|vesicula|coledoco|pancreas|baco|aorta)\b/,
     mama: /^(mamilo|retroareolar|mama|bi[ -]?rads)\b/,
-    transvaginal: /^(endometrio|miometrio|ovario|utero|diu)\b/
+    transvaginal: /^(endometrio|miometrio|ovar(?:io)?|utero|diu)\b/
   };
-  var thyroidLobeRule = {
-    exams: ["tireoide"],
-    defaultUnit: "cm",
-    calculateVolume: true,
-    requiresCommand: true,
-    formula: "ellipsoid",
-    factor: 0.523,
-    outputDecimals: 2,
-    competingTarget: /\b(cisto|nodulo|lesao|massa)\b/
-  };
+  var ellipsoid = { defaultUnit: "cm", calculateVolume: true, formula: "ellipsoid", factor: 0.523, outputDecimals: 2 };
+  var competingTarget = /\b(cisto|nodulo|lesao|massa)\b/;
+  var thyroidLobeRule = { ...ellipsoid, exams: ["tireoide"], requiresCommand: true, competingTarget };
+  var transvaginalVolumeRule = { ...ellipsoid, exams: ["transvaginal"], competingTarget };
   var MEASUREMENT_RULES = {
     lobo_direito_tireoide: thyroidLobeRule,
     lobo_esquerdo_tireoide: thyroidLobeRule,
     istmo_tireoide: thyroidLobeRule,
-    rim: { exams: ["abdome"], defaultUnit: "cm", axes: ["longitudinal", "anteroposterior", "transverse"], calculateVolume: true, formula: "ellipsoid", factor: 0.523, outputDecimals: 1, competingTarget: /\b(cisto|nodulo|lesao|massa|calculo)\b/ },
+    utero: transvaginalVolumeRule,
+    ovario_direito: transvaginalVolumeRule,
+    ovario_esquerdo: transvaginalVolumeRule,
+    endometrio: { exams: ["transvaginal"], calculateVolume: false },
+    rim: { ...ellipsoid, exams: ["abdome"], axes: ["longitudinal", "anteroposterior", "transverse"], outputDecimals: 1, competingTarget: /\b(cisto|nodulo|lesao|massa|calculo)\b/ },
     coledoco: { exams: ["abdome"], defaultUnit: "mm", calculateVolume: false }
   };
+  function getStructureMeasurementRule(structure) {
+    return MEASUREMENT_RULES[structure] ?? MEASUREMENT_RULES[structure?.replace(/_(direito|esquerdo)$/, "")];
+  }
+  function getMeasurementRule(structure, examContext) {
+    const rule = getStructureMeasurementRule(structure);
+    return rule?.exams.includes(examContext) ? rule : void 0;
+  }
+  var NEXT_EXAM = /^(?:(?:ai|agora)[, ]+)?proximo exame\b/u;
 
   // src/services/medicalCommandNegation.js
   var escapeRegex2 = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   var terms = [...new Set(NEGATION_TERMS.map(normalizeClinical))].map(escapeRegex2).join("|");
   var negation = new RegExp(`\\b(?:${terms})\\b`, "u");
-  function isMedicalCommandNegated(text, start, end, command) {
+  function isMedicalCommandNegated(text, start) {
     const clause = normalizeClinical(text.slice(0, start)).split(/[.!?;\n]|\b(?:mas|porem|entretanto)\b/u).at(-1);
     const before = clause.slice(-NEGATION_WINDOW.maxCharacters).split(/\s+/u).slice(-NEGATION_WINDOW.maxWords).join(" ");
-    return negation.test(before) || !command.allowNegatedContext && negation.test(normalizeClinical(text.slice(start, end)));
+    return negation.test(before);
   }
 
   // src/services/commandProcessor.js
@@ -1095,7 +1101,7 @@
       const pieces = [];
       const applied = [];
       for (const { start, end, command, alias } of candidates) {
-        if (start < cursor || isMedicalCommandNegated(text, start, end, command))
+        if (start < cursor || isMedicalCommandNegated(text, start))
           continue;
         const detectedText = text.slice(start, end);
         pieces.push(text.slice(cursor, start), command.replacement);
@@ -1227,8 +1233,8 @@
     transvaginal: [
       { pattern: /\bendometrio\b/u, structure: "endometrio" },
       { pattern: /\butero\b/u, structure: "utero" },
-      { pattern: /\bovario direito\b/u, structure: "ovario_direito" },
-      { pattern: /\bovario esquerdo\b/u, structure: "ovario_esquerdo" }
+      { pattern: /\bovar(?:io)? direito\b/u, structure: "ovario_direito" },
+      { pattern: /\bovar(?:io)? esquerdo\b/u, structure: "ovario_esquerdo" }
     ]
   };
   var MEASUREMENT_SIGNALS = {
@@ -1244,7 +1250,7 @@
   var number = "\\d+(?:[.,]\\d+)?";
   var sequence = new RegExp(`(?<![\\d.,])${number}(?:\\s*(?:por|x|vezes|\xD7)\\s*${number}){1,2}(?!\\d|[.,]\\d)`, "u");
   function detectMeasurementSegment(text, context = {}) {
-    const exam = context.resolvedExam ? context.resolvedExam.id : context.examName != null ? resolveExamContext(context.examName).id : resolveExamContext(typeof context.examContext === "string" ? context.examContext : context.examContext?.id).id;
+    const exam = context.resolvedExam ? context.resolvedExam.id : context.examName != null ? resolveExamContext(context.examName).id : resolveExamContext(typeof context.examContext === "string" ? context.examContext : context.examContext?.id ?? context.examContextId).id;
     const value = normalizeClinical(stripTrailingFillers(text));
     const structures = (MEASUREMENT_STRUCTURES[exam || "tireoide"] || []).filter((s) => s.pattern.test(value));
     const structure = structures.length === 1 ? structures[0].structure : null;
@@ -1299,14 +1305,14 @@
       detectedText: text.slice(start, end),
       start,
       end,
-      negated: isMedicalCommandNegated(text, start, end, command)
+      negated: isMedicalCommandNegated(text, start)
     }));
     return { count: commands.length, commands };
   }
 
   // src/services/clinicalDictationFilter.js
   function filterClinicalDictation(text, context = {}, details = {}) {
-    const exam = context.examContext || resolveExamContext(context.examName).id;
+    const exam = context.examContext ?? context.examContextId ?? resolveExamContext(context.examName).id;
     const protectedCommands = context.protectedCommands ?? detectMedicalCommands(text, context).commands;
     const measurementHints = context.measurementHints ?? detectMeasurements(text, context);
     const systemCommands = context.systemCommands ?? detectSystemCommands(text);
@@ -1322,7 +1328,7 @@
       const value = normalizeClinical(stripTrailingFillers(text2));
       let intent = "unknown";
       if (DICTATION_PATTERNS.question.test(value)) intent = "question";
-      else if (PATIENT_MOVEMENT.test(value) || DICTATION_PATTERNS.instruction.test(value)) intent = "instruction";
+      else if (NEXT_EXAM.test(value) || PATIENT_MOVEMENT.test(value) || DICTATION_PATTERNS.instruction.test(value)) intent = "instruction";
       else if (DICTATION_PATTERNS.patient.test(value)) intent = "patient_answer";
       else if (DICTATION_PATTERNS.conversation.test(value)) intent = "conversation";
       else if (DICTATION_PATTERNS.report.test(value) || EXAM_REPORT_TERMS[exam]?.test(value) || /^\d/.test(value) && DICTATION_PATTERNS.axes.test(value)) intent = "report";
@@ -1368,7 +1374,7 @@
     if (!continuation.test(end) || !pair.test(start) || doppler.test(start) || [...start.matchAll(new RegExp(number2, "gu"))].length !== 2) return null;
     const hint = detectMeasurementSegment(previous, context);
     if (!hint.strongEvidence || !hint.structure || hint.values.length !== 2) return null;
-    const rule = MEASUREMENT_RULES[hint.structure.replace(/_(direito|esquerdo)$/, "")];
+    const rule = getMeasurementRule(hint.structure, context.examContext);
     if (rule?.competingTarget?.test(start)) return null;
     return `${previous.replace(/[.]$/u, "")} ${next}`;
   }
@@ -1392,25 +1398,36 @@
   var providedVolumePattern = new RegExp(`(?:^|[,;\\s])volume(?:\\s+(?:de|medindo))?\\s*[:=]?\\s*(${number2})(?:\\s*(cm\xB3|cm3|centimetros? cubicos?|ml))?$`, "u");
   var dimensionValues = new RegExp(dimensionToken, "gu");
   var leadingConnector = /^(?:por|x|vezes|×)\s*/u;
+  var trailingConnector = /\s*(?:\b(?:por|x|vezes)\b|×)$/u;
   var incompatible = /\b(?:horas?|idade|anos?|ti[ -]?rads|chammas|conclusao|total|nodulo|cisto|lesao|massa)\b/u;
-  function collectThyroidMeasurements(segments, { calculateVolume = false } = {}, events = []) {
+  var otherPelvicFinding = /\b(?:miometrio|diu|colo|cervix|canal cervical|fundo de saco|foliculos?|miomas?|adenomiose|hidrossalpinge|trompas?)\b/u;
+  var excludedIntents = /* @__PURE__ */ new Set(["question", "patient_answer", "instruction", "conversation"]);
+  var thickness = new RegExp(`(?:^|\\b(?:espessura\\s*(?:de\\s+)?|medindo\\s+|mede\\s+))${dimensionToken}$`, "u");
+  var normalizeUnit = (unit2) => /^(?:mm|mili)/u.test(unit2) ? "mm" : "cm";
+  function collectStructuredMeasurements(segments, { examContext, calculateVolume = false }, events = []) {
+    const transvaginal = examContext === "transvaginal";
     const entries = [];
     let active;
     function close() {
       if (!active) return;
-      const { values, providedVolume, units, ...measurement } = active;
-      events.push({ code: "MEASUREMENT_STRUCTURE_COMPLETED", structure: active.structure, segmentIndex: active.lastSegmentIndex });
-      if (values.length > 1 || values.length === 1 && units.size || providedVolume !== void 0) {
+      const { values, providedVolume, units, awaitingDimension, dimensionSegmentIndexes, ...measurement } = active;
+      const hasMeasurement = values.length > 1 || values.length === 1 && (units.size || transvaginal) || providedVolume !== void 0;
+      if (hasMeasurement || !transvaginal) {
+        events.push({ code: "MEASUREMENT_STRUCTURE_COMPLETED", structure: active.structure, segmentIndex: active.lastSegmentIndex });
+      }
+      if (hasMeasurement) {
+        const rule = getMeasurementRule(active.structure, examContext);
         entries.push({
           ...measurement,
           values,
           providedVolume,
           sourceText: active.segmentIndexes.map((i) => segments[i].text).join(" "),
           type: !values.length ? "volume" : values.length === 1 ? "linear" : `dimensions${values.length}d`,
-          unit: units.size === 1 ? [...units][0] : values.length && !units.size && calculateVolume ? "cm" : null,
-          ambiguous: units.size > 1,
+          unit: units.size === 1 ? [...units][0] : !units.size && (transvaginal ? values.length > 1 : values.length && calculateVolume) ? rule?.defaultUnit ?? null : null,
+          ambiguous: units.size > 1 || values.length === 3 && Boolean(awaitingDimension),
           ...values.length === 1 ? { value: values[0] } : {},
-          suspiciousValue: !units.size && values.some((value) => value > MEASUREMENT_SIGNALS.unitlessThyroidReviewThreshold)
+          ...transvaginal ? { dimensionSegmentIndexes } : {},
+          suspiciousValue: !transvaginal && !units.size && values.some((value) => value > MEASUREMENT_SIGNALS.unitlessThyroidReviewThreshold)
         });
       }
       active = void 0;
@@ -1424,14 +1441,58 @@
         events.push({ code: "MEASUREMENT_DOPPLER_EXCLUDED", segmentIndex: index });
         value = value.slice(0, dopplerMatch.index).replace(/(?:[,;]|\be)\s*$/u, "").trim();
       }
-      const structures = MEASUREMENT_STRUCTURES.tireoide.filter(({ pattern }) => pattern.test(value));
+      const structures = MEASUREMENT_STRUCTURES[examContext].filter(({ pattern }) => pattern.test(value));
       const medicalCommand = segment.commandCandidates?.length || segment.protectedCommands?.length;
-      if (medicalCommand || structures.length > 1 || incompatible.test(value) || DICTATION_PATTERNS.question.test(value) || DICTATION_PATTERNS.patient.test(value) || DICTATION_PATTERNS.instruction.test(value) || PATIENT_MOVEMENT.test(value)) {
+      if (medicalCommand || incompatible.test(value) || DICTATION_PATTERNS.question.test(value) || DICTATION_PATTERNS.patient.test(value) || DICTATION_PATTERNS.instruction.test(value) || PATIENT_MOVEMENT.test(value)) {
+        close();
+        continue;
+      }
+      if (transvaginal && (excludedIntents.has(segment.intent) || NEXT_EXAM.test(value) || DICTATION_PATTERNS.conversation.test(value) || dopplerMatch || /\b(?:doppler|dista|distancia)\b/u.test(value) || /\?\s*$/u.test(text))) {
+        close();
+        continue;
+      }
+      if (transvaginal && active && active.lastSegmentIndex === index - 1 && !active.values.length && structures.some((s) => s.structure === active.structure) && structures.every((s) => getMeasurementRule(s.structure, examContext)?.calculateVolume) && !/\d/u.test(value) && !otherPelvicFinding.test(value) && !/\b(?:volume|medindo|mede|dimensoes?)\b/u.test(value)) {
+        active.lastSegmentIndex = index;
+        active.segmentIndexes.push(index);
+        events.push({ code: "MEASUREMENT_CONTINUATION", structure: active.structure, segmentIndex: index });
+        continue;
+      }
+      if (structures.length > 1) {
         close();
         continue;
       }
       if (structures.length || active?.lastSegmentIndex !== index - 1) close();
       const structure = structures[0];
+      if (transvaginal && structure?.structure === "endometrio") {
+        const matchStructure = value.match(structure.pattern);
+        const suffix = value.slice(matchStructure.index + matchStructure[0].length).replace(/^[\s,:]+/u, "");
+        const match = !dopplerMatch && !otherPelvicFinding.test(value) && suffix.match(thickness);
+        if (match?.[2] && Number(match[1]) > 0) {
+          events.push(
+            { code: "MEASUREMENT_STRUCTURE_STARTED", structure: structure.structure, segmentIndex: index },
+            { code: "MEASUREMENT_STRUCTURE_COMPLETED", structure: structure.structure, segmentIndex: index }
+          );
+          entries.push({
+            structure: structure.structure,
+            type: "linear",
+            value: Number(match[1]),
+            unit: normalizeUnit(match[2]),
+            segmentIndexes: [index],
+            sourceText: segment.text,
+            examResolution: "resolved"
+          });
+        }
+        continue;
+      }
+      if (transvaginal && !structure && segment.includeInReport && (!active || otherPelvicFinding.test(value)) && /[a-z]/u.test(value) && !/^(?:volume|x|por|vezes)\b/u.test(value)) {
+        for (const entry of parseUnstructuredMeasurements([segment.text], { examContext, joinContinuations: false })) {
+          entries.push({ ...entry, segmentIndexes: [index] });
+        }
+      }
+      if (transvaginal && otherPelvicFinding.test(value)) {
+        close();
+        continue;
+      }
       const provided = value.match(providedVolumePattern);
       if (provided) value = value.slice(0, provided.index).trimEnd().replace(/(?:[,;]|\be)\s*$/u, "").trimEnd();
       let dimensions = value;
@@ -1440,31 +1501,36 @@
         const prefix = value.slice(0, match.index).trim();
         if (prefix && !/^(?:o|(?:medidas?|dimensao|dimensoes) d[eo])$/u.test(prefix)) continue;
         dimensions = value.slice(match.index + match[0].length).replace(/^[\s,:]+/u, "").replace(/^(?:medindo|mede|com dimensoes de)\s+/u, "");
+        if (transvaginal) dimensions = dimensions.replace(/^[^\d]*?\b(?:medindo|mede|com dimensoes de)\s+/u, "");
       }
       const connector = leadingConnector.test(dimensions);
-      const list = dimensions.replace(leadingConnector, "");
+      const trailing = transvaginal && trailingConnector.test(dimensions);
+      const list = (trailing ? dimensions.replace(trailingConnector, "") : dimensions).replace(leadingConnector, "").trim();
       const tokens = dimensionList.test(list) ? [...list.matchAll(dimensionValues)] : [];
       const values = tokens.map((token) => Number(token[1]));
-      const units = new Set(tokens.filter((token) => token[2]).map((token) => /^(?:mm|mili)/u.test(token[2]) ? "mm" : "cm"));
+      const units = new Set(tokens.filter((token) => token[2]).map((token) => normalizeUnit(token[2])));
       if (structure && !provided && !dopplerMatch && !values.length && !/-\s*\d/u.test(list) && /\b(?:antero[ -]?posterior|transverso|transversal|longitudinal|ap)\b/u.test(list)) {
-        const hint = detectMeasurementSegment(text, { examContext: "tireoide" });
+        const hint = detectMeasurementSegment(text, { examContext });
         if (hint.strongEvidence && hint.values.length === [...list.matchAll(new RegExp(number2, "gu"))].length) {
           values.push(...hint.values);
           for (const match of list.matchAll(new RegExp(`\\b${unit}\\b`, "gu"))) units.add(/^(mm|mili)/u.test(match[1]) ? "mm" : "cm");
         }
       }
-      if (structure && (values.length || provided && !dimensions || !dimensions && !dopplerMatch && /^(?:lobo (?:direito|esquerdo)|istmo)$/u.test(value))) {
-        active = { structure: structure.structure, values: [], units: /* @__PURE__ */ new Set(), segmentIndexes: [], examResolution: "resolved" };
+      const anatomyOnly = transvaginal ? /^(?:|normal|normais|sem alteracoes)$/u.test(dimensions) : !dimensions && !dopplerMatch && /^(?:lobo (?:direito|esquerdo)|istmo)$/u.test(value);
+      if (structure && (values.length || provided && !dimensions || anatomyOnly)) {
+        active = { structure: structure.structure, values: [], units: /* @__PURE__ */ new Set(), segmentIndexes: [], dimensionSegmentIndexes: [], examResolution: "resolved" };
         events.push({ code: "MEASUREMENT_STRUCTURE_STARTED", structure: active.structure, segmentIndex: index });
       }
-      const continues = active && !structure && !dopplerMatch && (provided && !dimensions || values.length > 0 && (connector || units.size > 0) && active.values.length + values.length <= 3 && (/* @__PURE__ */ new Set([...active.units, ...units])).size <= 1);
+      const continues = active && !structure && !dopplerMatch && (provided && !dimensions || values.length > 0 && (connector || units.size > 0 || transvaginal && (active.awaitingDimension || trailing || values.length > 1)) && active.values.length + values.length <= 3 && (/* @__PURE__ */ new Set([...active.units, ...units])).size <= 1);
       if (!active || !structure && !continues) {
         close();
         continue;
       }
       if (!structure) events.push({ code: "MEASUREMENT_CONTINUATION", structure: active.structure, segmentIndex: index });
       active.values.push(...values);
+      if (values.length) active.dimensionSegmentIndexes.push(index);
       for (const value2 of units) active.units.add(value2);
+      active.awaitingDimension = trailing;
       active.lastSegmentIndex = index;
       active.segmentIndexes.push(index);
       active.preserveWording ||= !!dopplerMatch || !tokens.length && values.length > 0 || !!structure && /^istmo\s+medindo\b/u.test(value) || !!structure && !/^(?:lobo (?:direito|esquerdo)|istmo)\b/u.test(value);
@@ -1480,12 +1546,18 @@
   }
   function parseMeasurements(text, context = {}, details = {}) {
     const sentences = splitDictation(text);
-    if (context.examContext === "tireoide") {
+    const examContext = context.examContext ?? context.examContextId;
+    if (["tireoide", "transvaginal"].includes(examContext)) {
       const segments = sentences.map((text2) => ({ text: text2, includeInReport: true }));
-      const measurements2 = collectThyroidMeasurements(segments, context, details.events);
+      const measurements2 = collectStructuredMeasurements(segments, { ...context, examContext }, details.events);
       details.measurements = measurements2;
       return measurements2;
     }
+    const measurements = parseUnstructuredMeasurements(sentences, { ...context, examContext });
+    details.measurements = measurements;
+    return measurements;
+  }
+  function parseUnstructuredMeasurements(sentences, context) {
     const measurements = [];
     if (context.joinContinuations !== false) {
       for (let index = 1; index < sentences.length; index++) {
@@ -1506,7 +1578,7 @@
       const unique = [...new Set(organs)];
       const hint = detectMeasurementSegment(sentence, context);
       const structure = unique.length === 1 ? unique[0] : hint.structure;
-      const rule = MEASUREMENT_RULES[structure?.replace(/_(direito|esquerdo)$/, "")];
+      const rule = getMeasurementRule(structure, context.examContext);
       const units = [...s.matchAll(new RegExp(`\\b${unit}\\b`, "g"))].map((m) => /^(mm|mili)/.test(m[1]) ? "mm" : "cm");
       const resolvedUnit = new Set(units).size === 1 ? units[0] : !units.length && (!rule?.requiresCommand || context.calculateVolume) && rule?.exams.includes(context.examContext) ? rule.defaultUnit : null;
       const axesMatches = [...s.matchAll(new RegExp(`(${number2})\\s*(?:${unit}\\s*)?${axis}\\b`, "g"))];
@@ -1537,7 +1609,6 @@
         for (const m of s.matchAll(new RegExp(`(${number2})\\s*${unit}\\b`, "g"))) measurements.push({ structure, type: "linear", value: Number(m[1]), unit: /^(mm|mili)/.test(m[2]) ? "mm" : "cm", sourceText: sentence });
       }
     }
-    details.measurements = measurements;
     return measurements;
   }
   var formatMeasurementNumber = (n) => n.toLocaleString("pt-BR", { useGrouping: false, minimumFractionDigits: 1, maximumFractionDigits: 3 });
@@ -1568,7 +1639,7 @@
   function calculateMeasurements(measurements, examContext, { calculateVolume = false, events = [] } = {}) {
     const groups = /* @__PURE__ */ new Map();
     for (const measurement of measurements) {
-      const key = examContext === "tireoide" && measurement.structure?.endsWith("_tireoide") ? measurement.structure : measurement;
+      const key = (examContext === "tireoide" || examContext === "transvaginal") && getMeasurementRule(measurement.structure, examContext)?.calculateVolume ? measurement.structure : measurement;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(measurement);
     }
@@ -1577,13 +1648,14 @@
       const provided = group.find((item) => item.providedVolume !== void 0);
       const measurement = provided?.values?.length === 3 ? provided : complete[0] || provided || group[0];
       const { values, structure, unit: unit2 } = measurement;
-      const rule = MEASUREMENT_RULES[structure?.replace(/_(direito|esquerdo)$/, "")];
+      const rule = getMeasurementRule(structure, examContext);
       const event = (code) => events.push({ code, structure });
       const conflicting = complete.some((item) => item.unit !== unit2 || item.values.some((value, index) => value !== values[index]));
-      const eligible = rule?.calculateVolume && rule.exams.includes(examContext) && rule.formula === "ellipsoid" && !conflicting && !measurement.suspiciousValue && !measurement.ambiguous && measurement.type === "dimensions3d" && values?.length === 3 && values.every((n) => Number.isFinite(n) && n > 0) && ["cm", "mm"].includes(unit2);
-      const reference = eligible && (provided || calculateVolume || !rule.requiresCommand) ? Number(values.reduce((volume, value) => volume * (unit2 === "mm" ? value / 10 : value), rule.factor).toFixed(rule.outputDecimals)) : void 0;
+      const eligible = rule?.calculateVolume && rule.formula === "ellipsoid" && !conflicting && !measurement.suspiciousValue && !measurement.ambiguous && measurement.type === "dimensions3d" && values?.length === 3 && values.every((n) => Number.isFinite(n) && n > 0) && ["cm", "mm"].includes(unit2);
+      const triggered = rule?.calculateVolume && (calculateVolume || !rule.requiresCommand);
+      const reference = eligible && (provided || triggered) ? Number(values.reduce((volume, value) => volume * (unit2 === "mm" ? value / 10 : value), rule.factor).toFixed(rule.outputDecimals)) : void 0;
       if (provided) {
-        if (calculateVolume) event("VOLUME_CALCULATION_SKIPPED_ALREADY_PROVIDED");
+        if (triggered) event("VOLUME_CALCULATION_SKIPPED_ALREADY_PROVIDED");
         const { providedVolume, providedVolumeUnit } = provided;
         return {
           ...measurement,
@@ -1596,7 +1668,11 @@
           ...reference !== void 0 ? { calculatedReferenceVolume: reference, difference: Number((providedVolume - reference).toFixed(6)) } : {}
         };
       }
-      if (!eligible || rule.requiresCommand && !calculateVolume) {
+      if (examContext === "transvaginal" && !rule?.calculateVolume) {
+        event("VOLUME_NOT_APPLICABLE");
+        return { ...measurement, volumeApplicable: false };
+      }
+      if (!eligible || !triggered) {
         if (calculateVolume && structure?.endsWith("_tireoide") && values?.length < 3) event("VOLUME_CALCULATION_SKIPPED_INSUFFICIENT_DIMENSIONS");
         return conflicting ? { ...measurement, ambiguous: true } : measurement;
       }
@@ -1613,11 +1689,12 @@
 
   // src/services/clinicalPipeline.js
   function prepareClinicalDictation(originalText, context = {}, logger = console, options = {}) {
-    const examContext = context.resolvedExam ? context.resolvedExam.id : context.examContext || resolveExamContext(context.examName).id;
+    const examContext = context.resolvedExam ? context.resolvedExam.id : context.examContext ?? context.examContextId ?? resolveExamContext(context.examName).id;
+    const structured = ["tireoide", "transvaginal"].includes(examContext);
     const originalSegments = segmentTranscription(originalText);
     const systemCommands = detectSystemCommands(originalText, originalSegments);
     const filterDetails = {};
-    let filteredText = originalText, measurementInput = originalText, thyroidMeasurements;
+    let filteredText = originalText, measurementInput = originalText, structuredMeasurements;
     const calculateVolume = systemCommands.some((c) => c.action === "calculate_volume");
     const measurementEvents = [];
     try {
@@ -1664,21 +1741,21 @@
             segment.measurementReviewReason = "DIMENSION_NOT_CONFIRMED";
             filterDetails.measurementError = "MEASUREMENT_REVIEW_REQUIRED";
           }
-        } else if (PATIENT_MOVEMENT.test(normalizeClinical(segment.text))) {
+        } else if (PATIENT_MOVEMENT.test(normalizeClinical(segment.text)) || NEXT_EXAM.test(normalizeClinical(segment.text))) {
           segment.intent = "instruction";
           segment.reason = "instruction";
           segment.includeInReport = false;
         }
         const previous = segments[index - 1];
-        const joined = examContext !== "tireoide" && previous?.includeInReport && joinMeasurementContinuation(previous.text, segment.text, measurementContext);
+        const joined = !structured && segment.intent !== "instruction" && previous?.includeInReport && joinMeasurementContinuation(previous.text, segment.text, measurementContext);
         if (joined) {
           if (!segment.includeInReport) Object.assign(segment, { includeInReport: true, reason: "clinical_measurement" });
           measurementParts[measurementParts.length - 1] = joined;
         } else if (segment.includeInReport) measurementParts.push(segment.text);
       }
-      if (examContext === "tireoide") {
-        thyroidMeasurements = collectThyroidMeasurements(segments, { calculateVolume }, measurementEvents);
-        for (const entry of thyroidMeasurements) {
+      if (structured) {
+        structuredMeasurements = collectStructuredMeasurements(segments, { examContext, calculateVolume }, measurementEvents);
+        for (const entry of structuredMeasurements) {
           for (const index of entry.segmentIndexes) {
             const segment = segments[index];
             if (!segment.includeInReport) Object.assign(segment, { includeInReport: true, reason: "clinical_measurement" });
@@ -1698,14 +1775,26 @@
     }
     let text = filteredText, measurements = [];
     try {
-      const base = thyroidMeasurements ?? parseMeasurements(consumeSystemCommands(measurementInput), { examContext, calculateVolume, joinContinuations: false });
+      const base = structuredMeasurements ?? parseMeasurements(consumeSystemCommands(measurementInput), { examContext, calculateVolume, joinContinuations: false });
       measurements = calculateMeasurements(base, examContext, { calculateVolume, events: measurementEvents });
-      if (thyroidMeasurements) {
+      if (structuredMeasurements) {
         const parts = filterDetails.segments.map((segment) => segment.includeInReport ? consumeSystemCommands(segment.text) : "");
         for (const item of measurements) {
           if (item.volumeSource === "physician_dictated" || item.type !== "dimensions3d" || item.ambiguous) continue;
           const indexes = item.segmentIndexes;
           const calculated = item.volumeSource === "calculated";
+          if (examContext === "transvaginal") {
+            const dimensionIndexes = item.dimensionSegmentIndexes || [];
+            if (dimensionIndexes.length > 1 && dimensionIndexes.every((index) => /^(?:\d|(?:por|vezes|x)\s+\d)/iu.test(parts[index]))) {
+              parts[dimensionIndexes[0]] = `${item.values.map(formatMeasurementNumber).join(" x ")}${item.unit ? ` ${item.unit}` : ""}.`;
+              for (const index of dimensionIndexes.slice(1)) parts[index] = "";
+              if (calculated) parts[dimensionIndexes[0]] += ` Volume: ${formatMeasurementNumber(item.volume)} cm\xB3.`;
+            } else if (calculated) {
+              const index = indexes.at(-1);
+              parts[index] = `${parts[index].replace(/[.,;]*$/u, "")}. Volume: ${formatMeasurementNumber(item.volume)} cm\xB3.`;
+            }
+            continue;
+          }
           const fragmented = indexes.length > 1;
           const explicitPair = /\b(?:por|vezes|x)\b/u.test(parts[indexes[0]]);
           if (!item.preserveWording && (calculated || fragmented && explicitPair)) {

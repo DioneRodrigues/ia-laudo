@@ -4,7 +4,7 @@
   EV.initialized = true;
   const logger = EV.Logger || { info: (...args) => console.info('[Eden Voice]', ...args), warn: (...args) => console.warn('[Eden Voice]', ...args), error: (...args) => console.error('[Eden Voice]', ...args), timestamp: () => new Date().toISOString(), formatDateTime: () => ({ date: '', time: '' }), text: () => {} };
   logger.info('Extensão carregada');
-  let ui, recorder, context, blob, timer, stopPauseWatch;
+  let ui, recorder, context, blob, timer, stopPauseWatch, stopIdentityWatch;
   let state = 'idle', error = '', text = '', epoch = 0;
   let medicalCommandCount = 0;
   let medicalCommands = [];
@@ -12,7 +12,7 @@
   let currentRecording = null;
   let closeRequested = false;
   let preservedAudio = false, lastOwnerId;
-  const draw = () => { ui?.auth(EV.Auth.getState(), preservedAudio); ui?.render({ state, progressStage, error, text, medicalCommandCount, medicalCommands, exam: currentRecording?.exam, recordingId: currentRecording?.persisted ? currentRecording.id : null, errorCode: currentRecording?.errorCode }); };
+  const draw = () => { ui?.auth(EV.Auth.getState(), preservedAudio); ui?.render({ state, progressStage, error, text, medicalCommandCount, medicalCommands, exam: currentRecording?.exam, recordingId: currentRecording?.persisted ? currentRecording.id : null, errorCode: currentRecording?.errorCode, verifyExam: currentRecording?.verifyExam }); };
   const safePatientContext = () => {
     try { return EV.getPatientContext?.() || { patientName: null, gender: null, age: null, examName: null, patientInfoRaw: null }; }
     catch (failure) { logger.warn('Falha ao capturar contexto do paciente', failure); return { patientName: null, gender: null, age: null, examName: null, patientInfoRaw: null }; }
@@ -35,7 +35,7 @@
   const saveCurrentLog = (status, failure = null) => {
     if (!currentRecording || currentRecording.persisted) return;
     const log = { ...currentRecording, status, error: failure ? EV.createProcessingError(failure.stage, failure) : null };
-    delete log.recordingStartedPerf; delete log.currentStage; delete log.verifiedStudy;
+    delete log.recordingStartedPerf; delete log.currentStage; delete log.stopCapture;
     try {
       const saving = EV.LogStore?.saveLog(log);
       if (saving?.catch) saving.catch((storageError) => logger.warn(`Falha de monitoramento (storage): ${storageError.message}`));
@@ -76,6 +76,7 @@
   };
   const releaseAudio = () => {
     stopPauseWatch?.(); stopPauseWatch = null;
+    stopIdentityWatch?.(); stopIdentityWatch = null;
     clearInterval(timer);
     recorder?.dispose(); recorder = null; blob = null;
   };
@@ -96,14 +97,21 @@
       context = EV.captureContext();
       logger.info('Editor TipTap encontrado');
       state = 'requesting'; error = ''; draw();
-      const examSnapshot = await EV.captureExamSnapshot();
-      if (operation !== epoch) return;
-      if (!EV.contextIsCurrent(context)) throw new Error('A página mudou. Inicie um novo ditado.');
-      currentRecording.examSnapshot = { identity: examSnapshot.identity, clinical: examSnapshot.clinical, examName: examSnapshot.examName };
-      currentRecording.verifiedStudy = examSnapshot.verifiedStudy;
-      currentRecording.exam.name = examSnapshot.examName;
       await EV.ensureEdenPaused(context, () => operation === epoch);
       if (operation !== epoch) return;
+      const examSnapshot = await EV.captureInitialExamIdentity();
+      if (operation !== epoch) return;
+      if (!EV.contextIsCurrent(context)) throw new Error('A página mudou. Inicie um novo ditado.');
+      currentRecording.identityAtStart = currentRecording.examSnapshot = examSnapshot;
+      currentRecording.exam.name = examSnapshot.examName || currentRecording.exam.name;
+      currentRecording.patient.name = examSnapshot.patientName || currentRecording.patient.name;
+      const recordingSnapshot = currentRecording;
+      await EV.AudioStore.beginRecording(recordingSnapshot);
+      if (operation !== epoch) return;
+      stopIdentityWatch = EV.watchExamIdentity(examSnapshot, (snapshot, result) => {
+        recordIdentityChange(recordingSnapshot, snapshot, result);
+        if (operation === epoch && ['recording', 'paused'].includes(state)) void stop();
+      });
       stopPauseWatch = EV.watchEdenPaused(context,
         () => operation === epoch && ['requesting', 'recording', 'paused'].includes(state),
         async (failure) => {
@@ -115,24 +123,23 @@
             recordFailure('microphone', failure); epoch++; releaseAudio(); fail(failure.message);
           }
         });
-      const recordingSnapshot = currentRecording;
       recorder = new EV.AudioRecorder((failure) => {
         recordFailure('recording', failure); epoch++; releaseAudio(); fail(failure.message);
       }, async (finalBlob, durationSeconds, trackInfo) => {
         recordingSnapshot.audio.track = trackInfo;
         recordingSnapshot.recordingFinishedAt = new Date().toISOString();
         recordingSnapshot.audio.durationSeconds = durationSeconds;
+        recordingSnapshot.stopCapture ||= captureStopIdentity(recordingSnapshot);
         if (currentRecording === recordingSnapshot) {
           blob = finalBlob;
         }
         await persistFinalAudio(recordingSnapshot, finalBlob);
       }, (level) => ui?.microphoneLevel(level));
-      await recorder.start();
+      await recorder.start(() => {
+        if (operation !== epoch || !EV.contextIsCurrent(context) || captureIdentityChanged())
+          throw new Error('A página, o paciente ou o exame mudou. Inicie um novo ditado.');
+      });
       if (operation !== epoch) return;
-      if (!EV.contextIsCurrent(context)) throw new Error('A página mudou. Inicie um novo ditado.');
-      if (captureIdentityChanged()) {
-        throw new Error('O paciente ou exame mudou. Inicie um novo ditado.');
-      }
       state = 'recording'; draw();
       currentRecording.currentStage = 'recording';
       const startedAt = new Date();
@@ -151,9 +158,7 @@
   };
   const togglePause = () => {
     if (!['recording', 'paused'].includes(state)) return;
-    if (!EV.contextIsCurrent(context) || captureIdentityChanged()) {
-      invalidate(); return;
-    }
+    if (!EV.contextIsCurrent(context) || captureIdentityChanged()) { void stop(); return; }
     try {
       if (state === 'recording') { recorder.pause(); state = 'paused'; }
       else { recorder.resume(); state = 'recording'; }
@@ -163,16 +168,33 @@
       recordFailure('recording', failure); epoch++; releaseAudio(); fail(failure.message);
     }
   };
+  const recordIdentityChange = (record, snapshot, result) => {
+    if (record.examIdentityInvalidation) return;
+    record.examIdentityInvalidation = { phase: 'capture', snapshot, ...result, timestamp: new Date().toISOString(),
+      navigationReason: result.reason === 'MISMATCH_PATIENT' ? 'PATIENT_CHANGED_DURING_CAPTURE' : 'EXAM_CHANGED_DURING_CAPTURE' };
+    void EV.AudioStore.updateRecording(record.id, { examIdentityInvalidation: record.examIdentityInvalidation }).catch(() => {});
+  };
+  const captureStopIdentity = async record => {
+    const snapshot = await EV.captureExamSnapshot().catch(() => ({ source: 'unavailable', captureReason: 'IDENTITY_CAPTURE_FAILED', capturedAt: new Date().toISOString() }));
+    const result = EV.observeExamIdentity(record.identityAtStart, snapshot);
+    if (result.status === 'MISMATCH') recordIdentityChange(record, snapshot, result);
+    return { snapshot, result };
+  };
   const persistFinalAudio = async (record = currentRecording, finalBlob = blob) => {
     if (!record || record.persisted) return;
     const now = new Date().toISOString();
+    const stopped = await (record.stopCapture ||= captureStopIdentity(record));
     const row = {
       id: record.id, ownerUserId: record.ownerUserId, createdAt: record.recordingStartedAt, updatedAt: now,
       date: record.date, time: record.time, status: 'pending',
       patient: record.patient, exam: record.exam, examSnapshot: record.examSnapshot,
+      identityAtStart: record.identityAtStart, identityAtStop: stopped.snapshot, examIdentityInvalidation: record.examIdentityInvalidation,
       audio: { blob: finalBlob, mimeType: finalBlob.type, sizeBytes: finalBlob.size, durationSeconds: record.audio.durationSeconds, track: record.audio.track },
       recording: { startedAt: record.recordingStartedAt, finishedAt: record.recordingFinishedAt || now },
-      processing: { checkpoints: [{ stage: 'capture', status: 'success', timestamp: now }, { stage: 'storage', status: 'success', timestamp: now }], retryCount: 0, attemptCount: 0, autoAttempts: 0, lastAttemptAt: null, lastError: null },
+      processing: { identityEvents: [
+        { code: 'EXAM_IDENTITY_CAPTURED_START', timestamp: record.identityAtStart.capturedAt, reason: record.identityAtStart.captureReason },
+        { code: 'EXAM_IDENTITY_CAPTURED_STOP', timestamp: stopped.snapshot.capturedAt, ...stopped.result },
+      ], checkpoints: [{ stage: 'capture', status: 'success', timestamp: now }, { stage: 'storage', status: 'success', timestamp: now }], retryCount: 0, attemptCount: 0, autoAttempts: 0, lastAttemptAt: null, lastError: null },
       transcription: { originalText: null, processedText: null, durationMs: null }, commands: [],
       insertion: { success: false, insertedAt: null, error: null },
     };
@@ -193,6 +215,9 @@
     const operation = epoch;
     clearInterval(timer); state = 'stopping'; draw();
     try {
+      captureIdentityChanged();
+      stopIdentityWatch?.(); stopIdentityWatch = null;
+      currentRecording.stopCapture ||= captureStopIdentity(currentRecording);
       const result = await recorder.stop();
       blob = result;
       if (currentRecording) {
@@ -256,6 +281,7 @@
         state = row.insertion?.skipped ? 'filtered' : EV.CONFIG.AUTO_SUBMIT ? 'sent' : 'success'; draw();
       } else {
         currentRecording.errorCode = row.processing?.lastError?.code;
+        currentRecording.verifyExam = EV.canRevalidateRecording(row);
         fail(row.processing?.lastError?.message || 'Áudio salvo localmente. Aguardando conexão; consulte o histórico.', 'ready');
       }
     } catch (failure) { if (operation === epoch) fail(failure.message, 'ready'); }
@@ -326,12 +352,6 @@
         } });
     } catch (failure) { render({ error: failure.message, onRetry: showMedicalCommands }); }
   };
-  const invalidate = () => {
-    const stage = currentRecording?.currentStage || 'recording';
-    recordFailure(stage, new Error('A página ou o editor mudou durante a operação.'));
-    epoch++; releaseAudio(); context = null;
-    fail('A página ou o editor mudou. Confira o exame e inicie um novo ditado.', text ? 'recovery' : 'error');
-  };
   const closePanel = async () => {
     closeRequested = true;
     if (['recording', 'paused'].includes(state)) await stop();
@@ -348,11 +368,13 @@
     EV.Monitoring.releasePlayers(); ui?.close();
   };
   const captureIdentityChanged = () => {
-    const initial = currentRecording?.examSnapshot?.identity;
-    return !EV.compareExamIdentity(initial, initial) && !!EV.compareExamIdentity(initial, EV.getExamSnapshot(currentRecording.verifiedStudy).identity);
+    if (!currentRecording?.identityAtStart) return false;
+    const live = EV.getExamSnapshot();
+    const result = EV.observeExamIdentity(currentRecording.identityAtStart, live);
+    if (result.status === 'MISMATCH') recordIdentityChange(currentRecording, live, result);
+    return Boolean(currentRecording.examIdentityInvalidation);
   };
   const reconcile = () => {
-    if (context && !['stopping', 'idle', 'error', 'recovery', 'success', 'sent', 'filtered'].includes(state) && (!EV.contextIsCurrent(context) || (['recording', 'paused'].includes(state) && captureIdentityChanged()))) invalidate();
     let editor;
     try { editor = EV.findEdenEditor(); } catch { ui?.attach(null); return; }
     if (!ui) {

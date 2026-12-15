@@ -282,7 +282,7 @@
         get('.ev-microphone-level').classList.toggle('ev-microphone-alert', !!(level.muted || level.silent || level.unavailable));
         get('.ev-microphone-level').textContent = level.muted ? 'Microfone sem sinal de áudio. Verifique se está conectado, ativado e sem mudo.' : level.unavailable ? 'Medidor de áudio indisponível.' : level.silent ? 'Não estamos detectando som no microfone.' : 'Microfone ativo';
       },
-      render({ state, progressStage, error = '', recordingId, errorCode, text = '', medicalCommandCount = 0, medicalCommands = [], exam }) {
+      render({ state, progressStage, error = '', recordingId, errorCode, verifyExam, text = '', medicalCommandCount = 0, medicalCommands = [], exam }) {
         if (!authAllowed || activeView !== 'dictation') return;
         const unknownExam = exam?.resolution && !exam.contextId;
         // Dá espaço para ler expansões e avisos sem ocultar as ações; listas longas ainda rolam.
@@ -343,7 +343,7 @@
         const buttons = {
           idle: [['Iniciar gravação', 'start', 'mic']], recording: [['Finalizar', 'stop', 'stop'], ['Pausar captura', 'pause', 'pause']],
           paused: [['Retomar captura', 'resume', 'resume'], ['Finalizar', 'stop', 'stop']],
-          ready: errorCode?.startsWith('AUDIO_') ? [['Gravar novamente', 'reset', 'mic'], ['Manter no histórico', 'reset', 'file']] : [[errorCode ? 'Tentar novamente' : 'Transcrever', 'transcribe', 'send'], ['Gravar novamente', 'reset', 'mic'], ['Manter no histórico', 'reset', 'file']],
+          ready: errorCode?.startsWith('AUDIO_') ? [['Gravar novamente', 'reset', 'mic'], ['Manter no histórico', 'reset', 'file']] : [[verifyExam ? 'Verificar exame novamente' : errorCode ? 'Tentar novamente' : 'Transcrever', 'transcribe', 'send'], ['Gravar novamente', 'reset', 'mic'], ['Manter no histórico', 'reset', 'file']],
           filtered: [['Novo ditado', 'reset', 'mic']], success: [['Novo ditado', 'reset', 'mic']], sent: [['Novo ditado', 'reset', 'mic']],
           recovery: [['Novo ditado', 'reset', 'mic']], error: [['Tentar novo ditado', 'reset', 'mic']],
         };

@@ -49,7 +49,7 @@
         log('Microfone encerrado');
       }
     }
-    async start() {
+    async start(beforeStart) {
       if (!globalThis.MediaRecorder) throw new Error('Este navegador não oferece MediaRecorder. Use o Chrome atualizado.');
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microfone indisponível. Abra o PACS em HTTPS.');
       const generation = ++this.generation;
@@ -63,6 +63,8 @@
         throw new Error('A página mudou durante a solicitação do microfone.');
       }
       this.stream = stream;
+      try { beforeStart?.(); }
+      catch (error) { this.closeTracks(); throw error; }
       try {
         const track = stream.getAudioTracks()[0];
         this.trackInfo = { ...EV.getMediaTrackInfo(track), mutedAtStart: !!track?.muted || track?.enabled === false, everUnmuted: !track?.muted };

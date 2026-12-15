@@ -27,20 +27,13 @@
     return result;
   };
 
-  const identityFields = {
-    patientId: 'PATIENT_CHANGED',
-    accessionNumber: 'ACCESSION_CHANGED',
-    studyInstanceUID: 'STUDY_CHANGED',
-    studyId: 'STUDY_CHANGED',
-    examId: 'EXAM_CHANGED',
-    procedureId: 'EXAM_CHANGED',
-  };
+  const examKeys = ['studyInstanceUID', 'accessionNumber', 'studyId', 'examId'];
+  const identityKeys = ['patientId', ...examKeys, 'procedureId'];
   const stableId = value => typeof value === 'string' && /^[\w.:-]{1,200}$/.test(value.trim()) ? value.trim() : null;
   const structuredFields = ['procedureCode', 'examCode', 'bodyPart', 'protocol', 'studyDescription', 'modality'];
-  const examKeys = ['accessionNumber', 'studyInstanceUID', 'studyId', 'examId'];
 
   const routeStudyId = () => {
-    const url = new URL(location.href);
+    const url = new URL(globalThis.location?.href || 'about:blank');
     if (url.origin !== 'https://pacs.evacenter.com') return null;
     return url.pathname.match(/^\/(?:viewer|reportfullscreen)\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/i)?.[1].toLowerCase() || null;
   };
@@ -50,61 +43,146 @@
     const response = await fetch('https://api.evacenter.com/graphql/', {
       method: 'POST', credentials: 'include', redirect: 'error', cache: 'no-store',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(1500),
       body: JSON.stringify({ operationName, variables: { id: studyId },
         query: 'query getStudyOverlayData($id: UUID) { study(id: $id) { id dicomDescription patient { id } } }' }),
     });
     if (!response.ok) return null;
     const result = await response.json();
     const study = result?.data?.study;
-    if (result?.errors?.length || study?.id?.toLowerCase() !== studyId || !stableId(study.patient?.id)) return null;
-    return { studyId, patientId: study.patient.id, description: typeof study.dicomDescription === 'string' ? study.dicomDescription.slice(0, 500) : '' };
+    const patientId = stableId(study?.patient?.id);
+    if (result?.errors?.length || study?.id?.toLowerCase() !== studyId || !patientId) return null;
+    return { studyId, patientId, description: typeof study.dicomDescription === 'string' ? study.dicomDescription.slice(0, 500) : '' };
   }
+
+  EV.hasStrongExamIdentity = identity => Boolean(stableId(identity?.patientId) && examKeys.some(key => stableId(identity[key])));
 
   EV.getExamSnapshot = (verifiedStudy) => {
     const exam = document.querySelector('[data-testid="study-reason-trigger"]');
-    const scope = exam?.closest('[data-study-id], [data-exam-id]') || exam;
     const patient = document.querySelector('#patient-info-minimize-tabs-section');
-    const studyId = routeStudyId();
+    const routeId = routeStudyId();
+    const scope = exam?.closest('[data-study-id], [data-exam-id]')
+      || (routeId && document.querySelector(`[data-study-id="${routeId}"]`));
     const attributes = { ...scope?.dataset, ...exam?.dataset };
     attributes.studyInstanceUID ??= attributes.studyInstanceUid;
-    const identity = Object.fromEntries(Object.keys(identityFields).map(key => [key, stableId(attributes[key])]));
-    const patientId = stableId(patient?.dataset.patientId);
-    if ((identity.patientId && patientId && identity.patientId !== patientId)
-      || (studyId && identity.studyId && studyId !== identity.studyId.toLowerCase())) return { identity: {}, clinical: {} };
-    const domStudyId = identity.studyId?.toLowerCase();
-    identity.patientId ||= patientId;
-    identity.studyId = studyId || identity.studyId;
-    if (verifiedStudy && verifiedStudy.studyId === identity.studyId) {
-      const verifiedPatient = stableId(verifiedStudy.patientId);
-      if (!verifiedPatient || (identity.patientId && identity.patientId !== verifiedPatient)) return { identity: {}, clinical: {} };
-      identity.patientId = verifiedPatient;
-    }
+    const identity = Object.fromEntries(identityKeys.map(key => [key, stableId(attributes[key])]));
     const clinical = Object.fromEntries(structuredFields.map(key => [key, attributes[key]?.trim().slice(0, 500)]));
-    clinical.studyDescription ||= verifiedStudy && verifiedStudy.studyId === identity.studyId ? verifiedStudy.description : undefined;
-    return { identity, clinical, domStudyId, examName: EV.getPatientContext().examName };
+    const { patientName, examName } = EV.getPatientContext();
+    const patientId = stableId(patient?.dataset.patientId);
+    const domStudyId = identity.studyId?.toLowerCase();
+    const study = verifiedStudy?.studyId === routeId ? verifiedStudy : null;
+    const conflict = (identity.patientId && patientId && identity.patientId !== patientId)
+      || (routeId && domStudyId && routeId !== domStudyId);
+    const domPatient = identity.patientId || patientId;
+    const snapshot = {
+      identity, clinical, routeStudyId: routeId, patientName, examName,
+      capturedAt: new Date().toISOString(), source: 'structured_dom',
+    };
+    if (conflict || (study && domPatient && study.patientId !== domPatient)) {
+      return { ...snapshot, identity: {}, source: 'unavailable', captureReason: 'CONFLICTING_IDENTITY_SOURCES' };
+    }
+    if (routeId && !domStudyId) {
+      // A detached header may still describe another study during a route transition.
+      for (const key of ['accessionNumber', 'studyInstanceUID', 'examId', 'procedureId']) identity[key] = null;
+    }
+    identity.studyId = routeId || identity.studyId;
+    // A patient read separately from the route can still belong to the previous screen.
+    identity.patientId = study?.patientId || (!routeId || domStudyId === routeId ? domPatient : null);
+    if (study) {
+      clinical.studyDescription ||= study.description || undefined;
+      snapshot.examName ||= clinical.studyDescription;
+      snapshot.source = 'pacs_study';
+    }
+    if (!EV.hasStrongExamIdentity(identity)) {
+      snapshot.source = 'unavailable';
+      snapshot.captureReason = 'INSUFFICIENT_STRUCTURED_IDENTITY';
+    }
+    snapshot.examContextId = EV.resolveExamContext?.(snapshot.examName, clinical)?.id ?? null;
+    return snapshot;
   };
 
   EV.captureExamSnapshot = async () => {
     const before = EV.getExamSnapshot();
-    const studyId = routeStudyId();
-    if (!studyId || before.identity.studyId !== studyId) return before;
-    if (before.identity.patientId && before.identity.studyId === before.domStudyId) return before;
+    const studyId = before.routeStudyId;
+    if (!studyId || EV.hasStrongExamIdentity(before.identity)) return before;
     const study = await loadStudy(studyId).catch(() => null);
-    const after = EV.getExamSnapshot();
-    if (!study || after.identity.studyId !== studyId) {
-      return { ...after, identity: { ...after.identity, patientId: null } };
-    }
-    // Retain the verified patient binding only when it was needed for the live snapshot.
-    return { ...EV.getExamSnapshot(study), verifiedStudy: study };
+    const after = EV.getExamSnapshot(study);
+    if (after.routeStudyId !== studyId || EV.hasStrongExamIdentity(after.identity) || after.captureReason === 'CONFLICTING_IDENTITY_SOURCES') return after;
+    return { ...after, captureReason: 'PACS_STUDY_LOOKUP_UNAVAILABLE' };
   };
 
   EV.compareExamIdentity = (saved, current) => {
-    for (const [key, reason] of Object.entries(identityFields)) {
-      if (saved?.[key] && current?.[key] && saved[key] !== current[key]) return reason;
+    const patient = stableId(saved?.patientId);
+    const currentPatient = stableId(current?.patientId);
+    if (patient && currentPatient && patient !== currentPatient) {
+      return { status: 'MISMATCH', reason: 'MISMATCH_PATIENT', field: 'patientId' };
     }
-    if (!saved?.patientId || !current?.patientId || !examKeys.some(key => saved[key] && saved[key] === current[key])
-      || Object.keys(identityFields).some(key => saved[key] && !current[key])) return 'EXAM_IDENTITY_UNAVAILABLE';
-    return null;
+    if (patient && currentPatient) {
+      const comparable = examKeys.filter(key => stableId(saved[key]) && stableId(current[key]));
+      const different = comparable.find(key => stableId(saved[key]) !== stableId(current[key]));
+      if (different) return { status: 'MISMATCH', reason: 'MISMATCH_EXAM', field: different };
+      if (comparable.length) return { status: 'MATCH', reason: 'STRUCTURED_IDENTITY_MATCH', field: comparable[0] };
+    }
+    return { status: 'UNAVAILABLE', reason: !EV.hasStrongExamIdentity(saved) ? 'ORIGINAL_IDENTITY_INSUFFICIENT'
+      : !EV.hasStrongExamIdentity(current) ? 'CURRENT_IDENTITY_INSUFFICIENT' : 'NO_SHARED_EXAM_IDENTIFIER' };
+  };
+
+  EV.observeExamIdentity = (original, current) => {
+    const comparison = EV.compareExamIdentity(original?.identity, current?.identity);
+    if (comparison.status === 'MISMATCH') return comparison;
+    if (original?.routeStudyId && current?.routeStudyId && original.routeStudyId !== current.routeStudyId) {
+      return { status: 'MISMATCH', reason: 'MISMATCH_EXAM', field: 'studyId' };
+    }
+    return comparison;
+  };
+
+  async function captureWithRetry(evaluate, limit = 3) {
+    let snapshot, result, retryReason;
+    for (let attempt = 1; attempt <= limit; attempt++) {
+      snapshot = await EV.captureExamSnapshot().catch(() => ({ capturedAt: new Date().toISOString(), source: 'unavailable', captureReason: 'IDENTITY_CAPTURE_FAILED' }));
+      result = evaluate(snapshot);
+      if (result.status !== 'UNAVAILABLE' || attempt === limit) {
+        return { snapshot, result, attempts: attempt, retryReason };
+      }
+      retryReason = snapshot.captureReason || result.reason;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+  }
+  EV.captureInitialExamIdentity = async () => (await captureWithRetry(snapshot => ({
+    status: EV.hasStrongExamIdentity(snapshot.identity) ? 'MATCH' : 'UNAVAILABLE',
+  }))).snapshot;
+  EV.confirmExamIdentity = original => captureWithRetry(snapshot => EV.observeExamIdentity(original, snapshot),
+    EV.hasStrongExamIdentity(original?.identity) ? 3 : 1);
+
+  // Inspect synchronous DOM/route changes while capture or processing is active.
+  EV.watchExamIdentity = (original, onChange) => {
+    if (typeof document === 'undefined') return () => {};
+    let stopped = false;
+    const check = () => {
+      if (stopped) return;
+      const current = EV.getExamSnapshot();
+      const result = EV.observeExamIdentity(original, current);
+      if (result.status === 'MISMATCH') {
+        stop();
+        onChange(current, result);
+      }
+    };
+    const observer = new MutationObserver(check);
+    const interval = setInterval(check, 200);
+    const stop = () => {
+      stopped = true;
+      observer.disconnect();
+      clearInterval(interval);
+      window.removeEventListener('popstate', check);
+      window.removeEventListener('hashchange', check);
+      globalThis.navigation?.removeEventListener('currententrychange', check);
+    };
+    observer.observe(document.documentElement, { childList: true, attributes: true, subtree: true,
+      attributeFilter: ['data-patient-id', 'data-study-id', 'data-exam-id', 'data-accession-number', 'data-study-instance-uid'] });
+    window.addEventListener('popstate', check);
+    window.addEventListener('hashchange', check);
+    globalThis.navigation?.addEventListener('currententrychange', check);
+    check();
+    return stop;
   };
 })();

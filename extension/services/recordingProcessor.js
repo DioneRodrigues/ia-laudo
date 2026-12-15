@@ -4,9 +4,7 @@
   const running = new Map();
   let timer;
   const normalize = (value) => String(value || '').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('pt-BR');
-  EV.validateRecordingContext = (saved, current, dictation) => {
-    const reason = EV.compareExamIdentity(saved?.identity, current?.identity);
-    if (reason) return { code: 'CONTEXT_MISMATCH', reason };
+  function validateClinicalContext(saved, current, dictation) {
     const initial = EV.resolveExamContext(saved?.examName, saved?.clinical, dictation);
     const exam = EV.resolveExamContext(current.examName, current.clinical, dictation);
     const spoken = EV.resolveDictatedExam(dictation);
@@ -16,12 +14,20 @@
       return { code: 'EXAM_CONTEXT_CHANGED', reason: 'EXAM_CONTEXT_CHANGED' };
     }
     return null;
-  };
+  }
   const emit = () => window.dispatchEvent(new Event('eden-recordings-changed'));
   const structuredError = (stage, error) => EV.createProcessingError(stage, error);
   const terminal = code => /^AUDIO_(?:SILENT|TOO_SHORT|EMPTY|MUTED|TRACK_MUTED|TRACK_ENDED|DECODE_FAILED)$/.test(code || '')
     || ['TRANSCRIPTION_EMPTY', 'RECORDING_CONTENT_MISMATCH', 'CONTEXT_MISMATCH', 'AUTH_REQUIRED'].includes(code);
   const retryBlocked = row => terminal(row.processing?.lastError?.code);
+  const revalidationCodes = new Set(['EXAM_IDENTITY_UNAVAILABLE', 'CONTEXT_MISMATCH', 'EDITOR_CONTEXT_UNAVAILABLE']);
+  const prepared = row => row.pipelineVersion === 5 && typeof row.transcription?.processedText === 'string'
+    && Boolean(row.transcription.originalText);
+  EV.canRevalidateRecording = row => prepared(row) && EV.hasStrongExamIdentity((row.identityAtStart ?? row.examSnapshot)?.identity)
+    && row.examIdentityInvalidation?.phase !== 'capture' && revalidationCodes.has(row.processing?.lastError?.code);
+  const identityEvent = (code, result = {}) => ({ code, timestamp: new Date().toISOString(), ...result });
+  const appendIdentityEvents = (row, ...events) => [...(row.processing?.identityEvents || []), ...events].slice(-30);
+  const identityCode = status => status === 'UNAVAILABLE' ? 'EXAM_IDENTITY_UNAVAILABLE' : `EXAM_IDENTITY_${status}`;
   const uploadFields = row => ({
     patientContext: JSON.stringify({ patientName: row.patient.name, gender: row.patient.gender, age: row.patient.age, examName: row.exam.name, examClinical: row.examSnapshot?.clinical }),
     monitoring: JSON.stringify(metadata(row)), audioDurationSeconds: String(row.audio.durationSeconds || 0),
@@ -35,10 +41,21 @@
     delete log.remoteCompletionToken;
     try { await EV.LogStore?.saveLog(log); } catch { console.warn('[Eden Voice] Falha de observabilidade; gravação preservada'); }
   }
+  function monitoringSnapshot(snapshot) {
+    if (!snapshot) return undefined;
+    const { identity, examName, examContextId, capturedAt, source, captureReason, clinical } = snapshot;
+    return { identity, examName, examContextId, capturedAt, source, captureReason,
+      clinical: { procedureCode: clinical?.procedureCode, examCode: clinical?.examCode } };
+  }
   function metadata(row) {
-    return { recordingId: row.id, timestamp: row.createdAt, patient: { name: row.patient?.name, gender: row.patient?.gender, age: row.patient?.age }, exam: row.exam, examSnapshot: row.examSnapshot,
+    const processing = row.processing || {};
+    const invalidation = row.examIdentityInvalidation;
+    return { recordingId: row.id, timestamp: row.createdAt, patient: { name: row.patient?.name, gender: row.patient?.gender, age: row.patient?.age }, exam: row.exam,
+      examSnapshot: monitoringSnapshot(row.identityAtStart ?? row.examSnapshot), identityAtStop: monitoringSnapshot(row.identityAtStop),
+      examIdentityInvalidation: invalidation && { ...invalidation, snapshot: monitoringSnapshot(invalidation.snapshot) },
       audio: { durationSeconds: row.audio?.durationSeconds, sizeBytes: row.audio?.sizeBytes ?? row.audio?.blob?.size, mimeType: row.audio?.mimeType, diagnostics: row.audio?.diagnostics },
-      processing: { ...row.processing, status: row.status }, insertion: row.insertion };
+      processing: { ...processing, status: row.status, identityCurrent: monitoringSnapshot(processing.identityCurrent),
+        identityBeforeInsert: monitoringSnapshot(processing.identityBeforeInsert), finalExamSnapshot: monitoringSnapshot(processing.finalExamSnapshot) }, insertion: row.insertion };
   }
   async function report(row, status, error) {
     if (navigator.onLine === false) { await EV.AudioStore.updateRecording(row.id, { processing: { monitoringPending: true } }); return; }
@@ -100,41 +117,65 @@
   }
   async function runRecording(id, { automatic, isActive, onStage }) {
     processingIds.add(id);
+    const operationUrl = globalThis.location?.href;
     let locked = false, editorLocked = false, row, stage = 'storage', attempted = false;
+    let stopIdentityWatch, guardWrite, navigationChange, revalidation;
     try {
       locked = await EV.AudioStore.claim(id);
       if (!locked) return;
       row = await EV.AudioStore.getRecording(id);
-      if (!row || row.status === 'success') return row;
+      if (!row || ['recording', 'success'].includes(row.status)) return row;
       if (EV.Auth && row.ownerUserId !== EV.Auth.getCurrentUser()?.id) return row;
       if (automatic && (retryBlocked(row) || !['pending', 'failed'].includes(row.status)
         || (row.processing?.autoAttempts || 0) >= EV.AUDIO_RETENTION.MAX_AUTO_RETRIES
         || (row.status === 'failed' && !row.processing?.autoRetryable))) return row;
 
+      const original = row.identityAtStart ?? row.examSnapshot;
+      revalidation = !automatic && EV.canRevalidateRecording(row);
+      stopIdentityWatch = EV.watchExamIdentity(original, (snapshot, result) => {
+        navigationChange = { ...result, snapshot, phase: 'processing', timestamp: new Date().toISOString(),
+          navigationReason: result.reason === 'MISMATCH_PATIENT' ? 'PATIENT_CHANGED_DURING_PROCESSING' : 'EXAM_CHANGED_DURING_PROCESSING' };
+        guardWrite = EV.AudioStore.updateRecording(id, { examIdentityInvalidation: navigationChange }).catch(() => {});
+      });
       if (EV.Auth) {
         stage = 'authentication';
         const auth = navigator.onLine === false ? EV.Auth.getState() : await EV.Auth.validateSession();
         if (auth.state === 'unauthenticated') throw failure('Autenticação necessária.', auth.code || 'AUTH_REQUIRED');
         if (auth.state !== 'authenticated') throw failure('Sem conexão.', 'NETWORK_OFFLINE', true);
       }
-      // Capture route/editor before asynchronous work as well as comparing patient/exam before insertion.
-      let editorContext;
-      try { editorContext = EV.captureContext(); } catch { /* Transcription can still be saved without an editor. */ }
-      let verifiedStudy;
-      const validate = (current = EV.getExamSnapshot(verifiedStudy), contextCheck = 'BEFORE_INSERTION') => {
-        const result = EV.validateRecordingContext(row.examSnapshot, current, row.transcription.originalText);
-        if (result) {
-          throw Object.assign(failure('A validação do exame bloqueou o ditado.', result.code),
-            { technical: { reason: result.reason, contextReason: result.reason, contextCheck }, finalExamSnapshot: current });
+      let editorContext, verifiedStudy;
+      const identityFailure = (result, snapshot, contextCheck, attempts) => Object.assign(
+        failure('A validação do exame bloqueou o ditado.', result.status === 'MISMATCH' ? 'CONTEXT_MISMATCH' : 'EXAM_IDENTITY_UNAVAILABLE'),
+        { technical: { reason: result.reason, contextReason: result.reason, contextCheck },
+          identityCheck: { snapshot, result: { ...result, contextCheck, attempts } } });
+      const invalidation = () => navigationChange
+        ?? (row.examIdentityInvalidation?.phase === 'capture' || !revalidation ? row.examIdentityInvalidation : null);
+      const requireMatch = (snapshot, result, contextCheck, attempts) => {
+        const invalidated = invalidation();
+        if (invalidated && result.reason !== 'MISMATCH_PATIENT') {
+          const { snapshot: observed, phase, timestamp, ...reason } = invalidated;
+          throw identityFailure(reason, observed, contextCheck, attempts);
         }
+        if (result.status !== 'MATCH') throw identityFailure(result, snapshot, contextCheck, attempts);
+        const clinical = validateClinicalContext(original, snapshot, row.transcription.originalText);
+        if (clinical) {
+          throw Object.assign(failure('O contexto clínico do exame bloqueou o ditado.', clinical.code),
+            { technical: { reason: clinical.reason, contextCheck } });
+        }
+      };
+      const validate = (contextCheck = 'BEFORE_INSERTION') => {
+        const current = EV.getExamSnapshot(verifiedStudy);
+        requireMatch(current, EV.observeExamIdentity(original, current), contextCheck);
         let contextReason;
         if (EV.Auth && (!EV.Auth.canAccess() || row.ownerUserId !== EV.Auth.getCurrentUser()?.id)) contextReason = 'SESSION_CHANGED';
         else if (!isActive()) contextReason = 'OPERATION_INACTIVE';
+        else if (operationUrl !== globalThis.location?.href
+          && (!original?.routeStudyId || original.routeStudyId !== current.routeStudyId)) contextReason = 'URL_CHANGED';
         else if (!editorContext) contextReason = 'EDITOR_CONTEXT_NOT_CAPTURED';
         else if (!EV.contextIsCurrent(editorContext)) contextReason = EV.editorContextFailure?.(editorContext) || 'EDITOR_CONTEXT_UNAVAILABLE';
         if (!contextReason) return true;
-        throw Object.assign(failure('O editor original não está ativo.', 'CONTEXT_MISMATCH'),
-          { technical: { reason: 'EXAM_IDENTITY_UNAVAILABLE', contextReason, contextCheck }, finalExamSnapshot: current });
+        throw Object.assign(failure('O editor do exame não está ativo.', 'EDITOR_CONTEXT_UNAVAILABLE'),
+          { technical: { contextReason, contextCheck } });
       };
       const checkpoint = async (patch) => {
         let saved;
@@ -143,6 +184,25 @@
         if (!saved) throw failure('Gravação local não encontrada.', 'RECORDING_MISSING');
         row = { ...saved, audio: { ...row.audio, ...saved.audio } }; emit(); return row;
       };
+      const confirm = async contextCheck => {
+        const { snapshot, result, attempts, retryReason } = await EV.confirmExamIdentity(original);
+        const check = { ...result, contextCheck, attempts };
+        verifiedStudy = snapshot.source === 'pacs_study' ? {
+          studyId: snapshot.routeStudyId, patientId: snapshot.identity.patientId, description: snapshot.clinical?.studyDescription,
+        } : undefined;
+        if (contextCheck === 'BEFORE_INSERTION') {
+          await checkpoint({ processing: { identityBeforeInsert: snapshot, identityEvents: appendIdentityEvents(row,
+            identityEvent('EXAM_IDENTITY_CAPTURED_BEFORE_INSERT', check)) } });
+        }
+        if (result.status === 'MATCH' && !invalidation()) {
+          await checkpoint({ processing: { identityCurrent: snapshot, identityResult: check,
+            identityEvents: appendIdentityEvents(row,
+              ...(retryReason ? [identityEvent('EXAM_IDENTITY_UNAVAILABLE', { status: 'UNAVAILABLE', reason: retryReason, contextCheck, attempts: attempts - 1 })] : []),
+              identityEvent('EXAM_IDENTITY_MATCH', check),
+              ...(revalidation && contextCheck === 'AFTER_TRANSCRIPTION' ? [identityEvent('EXAM_IDENTITY_REVALIDATED', check)] : [])) } });
+        }
+        requireMatch(snapshot, result, contextCheck, attempts);
+      };
       const mark = async (name, status = 'success') => {
         if ((row.processing?.checkpoints || []).some(c => c.stage === name && c.status === status && c.attempt === row.processing?.attemptCount)) return;
         await checkpoint({ processing: { checkpoints: [...(row.processing?.checkpoints || []), { stage: name, status, timestamp: new Date().toISOString(), attempt: row.processing?.attemptCount || 0 }].slice(-100) } });
@@ -150,15 +210,17 @@
       attempted = true;
       await checkpoint({ processing: { attemptCount: (row.processing?.attemptCount || 0) + 1,
         autoAttempts: (row.processing?.autoAttempts || 0) + (automatic ? 1 : 0), lastAttemptAt: new Date().toISOString(), lastError: null, nextAttemptAt: null } });
-      stage = 'audio_validation';
-      if (!row.audio?.diagnostics) {
-        const diagnostics = await EV.analyzeRecordedAudio({ blob: row.audio?.blob, durationMs: row.audio?.durationSeconds * 1000, mediaTrackInfo: row.audio?.track });
-        await checkpoint({ audio: { diagnostics } });
+      if (!revalidation) {
+        stage = 'audio_validation';
+        if (!row.audio?.diagnostics) {
+          const diagnostics = await EV.analyzeRecordedAudio({ blob: row.audio?.blob, durationMs: row.audio?.durationSeconds * 1000, mediaTrackInfo: row.audio?.track });
+          await checkpoint({ audio: { diagnostics } });
+        }
+        if (!row.audio.diagnostics.valid) {
+          throw failure('Áudio sem sinal utilizável.', row.audio.diagnostics.code);
+        }
+        await mark('audio_validation', row.audio.diagnostics.status === 'ok' ? 'success' : 'unknown');
       }
-      if (!row.audio.diagnostics.valid) {
-        throw failure('Áudio sem sinal utilizável.', row.audio.diagnostics.code);
-      }
-      await mark('audio_validation', row.audio.diagnostics.status === 'ok' ? 'success' : 'unknown');
       if (!row.transcription?.originalText) {
         stage = 'transcription';
         if (navigator.onLine === false) throw failure('Offline', 'NETWORK_OFFLINE', true);
@@ -235,9 +297,7 @@
       }
       await checkpoint({ status: 'processing' });
       stage = 'context';
-      const currentExam = await EV.captureExamSnapshot();
-      verifiedStudy = currentExam.verifiedStudy;
-      validate(currentExam, 'AFTER_TRANSCRIPTION');
+      await confirm('AFTER_TRANSCRIPTION');
       await mark('context');
       if (row.filterDetails?.measurementError === 'MEASUREMENT_REVIEW_REQUIRED') {
         stage = 'measurements';
@@ -249,6 +309,8 @@
       if (!row.insertion?.success) {
         onStage('inserting');
         await checkpoint({ status: 'inserting' });
+        await confirm('BEFORE_INSERTION');
+        try { editorContext = EV.captureContext(); } catch { /* Checked before any write. */ }
         validate();
         await EV.insertTextIntoEden(row.transcription.processedText, editorContext, validate);
         await checkpoint({ insertion: { success: true, insertedAt: new Date().toISOString(), error: null } });
@@ -256,14 +318,18 @@
       }
       if (EV.CONFIG.AUTO_SUBMIT && !row.insertion?.submittedAt) {
         stage = 'eden_submission';
+        if (!editorContext) {
+          try { editorContext = EV.captureContext(); } catch { /* Checked before submission. */ }
+        }
+        validate('BEFORE_SUBMISSION');
         if (normalize(editorContext.editor?.innerText) !== normalize(row.transcription.processedText)) throw failure('O conteúdo do editor mudou após a inserção. Confira e envie pelo Eden manualmente.', 'INSERTION_UNCONFIRMED');
         // Never automatically repeat a click whose result could have been lost during reload.
         if (row.insertion?.submitStartedAt) throw failure('Envio anterior ao Eden não confirmado. Confira o relatório no Eden manualmente.', 'SUBMIT_UNCONFIRMED');
         onStage('submitting');
-        const button = await EV.waitForEdenSubmit(editorContext, () => validate(undefined, 'BEFORE_SUBMISSION'));
-        validate();
+        const button = await EV.waitForEdenSubmit(editorContext, () => validate('BEFORE_SUBMISSION'));
+        validate('BEFORE_SUBMISSION');
         await checkpoint({ insertion: { submitStartedAt: new Date().toISOString() } });
-        validate(undefined, 'BEFORE_SUBMISSION');
+        validate('BEFORE_SUBMISSION');
         EV.clickEdenSubmit(button, editorContext);
         await checkpoint({ insertion: { submittedAt: new Date().toISOString() } });
       }
@@ -277,7 +343,7 @@
       if (!row) throw error;
       const requiresAuth = error.code?.startsWith('AUTH_');
       const offline = ['NETWORK_ERROR', 'NETWORK_OFFLINE'].includes(error.code);
-      if (['CONTEXT_MISMATCH', 'EXAM_CONTEXT_CHANGED', 'EXAM_CONTEXT_AMBIGUOUS'].includes(error.code)) stage = 'context';
+      if (['CONTEXT_MISMATCH', 'EXAM_IDENTITY_UNAVAILABLE', 'EDITOR_CONTEXT_UNAVAILABLE', 'EXAM_CONTEXT_CHANGED', 'EXAM_CONTEXT_AMBIGUOUS'].includes(error.code)) stage = 'context';
       if (requiresAuth) stage = 'authentication';
       const detail = structuredError(stage, error);
       const checkpoints = [...(row.processing?.checkpoints || []), { stage, status: 'failed', code: detail.code, timestamp: detail.timestamp, attempt: row.processing?.attemptCount || 0 }].slice(-100);
@@ -285,7 +351,15 @@
       const nextAttemptAt = error.retryable && autoAttempts < EV.AUDIO_RETENTION.MAX_AUTO_RETRIES
         ? new Date(Date.now() + (autoAttempts < 2 ? 5000 : 15000)).toISOString() : null;
       try {
-        row = await EV.AudioStore.updateRecording(id, { status: requiresAuth ? 'auth_required' : offline ? 'pending' : 'failed', processing: { checkpoints, retryCount: (row.processing?.retryCount || 0) + (attempted ? 1 : 0), lastError: detail, ...(error.finalExamSnapshot ? { finalExamSnapshot: { identity: error.finalExamSnapshot.identity, examName: error.finalExamSnapshot.examName } } : {}), retryDecision: nextAttemptAt ? 'scheduled' : 'stopped', retryReason: detail.code, autoRetryable: !!error.retryable, nextAttemptAt },
+        const check = error.identityCheck;
+        const retryEvent = revalidation && check?.result.contextCheck === 'AFTER_TRANSCRIPTION'
+          ? [identityEvent('EXAM_IDENTITY_REVALIDATED', check.result)] : [];
+        const identity = check ? { identityCurrent: check.snapshot, identityResult: check.result,
+          identityEvents: appendIdentityEvents(row, identityEvent(identityCode(check.result.status), check.result), ...retryEvent) } : {};
+        const recoverable = prepared(row) && EV.hasStrongExamIdentity((row.identityAtStart ?? row.examSnapshot)?.identity)
+          && row.examIdentityInvalidation?.phase !== 'capture' && revalidationCodes.has(detail.code);
+        await guardWrite;
+        row = await EV.AudioStore.updateRecording(id, { status: requiresAuth ? 'auth_required' : offline ? 'pending' : 'failed', processing: { ...identity, checkpoints, retryCount: (row.processing?.retryCount || 0) + (attempted ? 1 : 0), lastError: detail, retryDecision: recoverable ? 'revalidate_exam' : nextAttemptAt ? 'scheduled' : 'stopped', retryReason: detail.code, autoRetryable: !!error.retryable, nextAttemptAt },
           ...(stage === 'eden-editor' ? { insertion: { error: detail } } : {}) });
       } catch (storageError) { console.error('[Eden Voice] Falha ao salvar checkpoint; Blob original permanece no armazenamento', id); throw storageError; }
       console.warn('[Eden Voice] Falha no processamento; áudio preservado localmente', id, stage, detail.code);
@@ -295,6 +369,8 @@
       else await report(row, 'error', detail);
       return row;
     } finally {
+      stopIdentityWatch?.();
+      await guardWrite;
       if (editorLocked) await EV.AudioStore.release('__eden_editor__').catch(() => {});
       if (locked) await EV.AudioStore.release(id).catch(() => {});
       processingIds.delete(id);

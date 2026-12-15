@@ -35,24 +35,31 @@
     EXAM_CONTEXT_CHANGED: ['Confira o contexto clínico', 'O ditado e o exame indicam especialidades diferentes. Revise o texto antes de continuar.'],
     EXAM_CONTEXT_AMBIGUOUS: ['Confira o contexto clínico', 'O contexto clínico do exame não pôde ser confirmado. Revise o texto antes de continuar.'],
     CONTEXT_MISMATCH: ['Confira o paciente e o exame', 'Abra o exame original desta gravação antes de tentar novamente.'],
+    EXAM_IDENTITY_UNAVAILABLE: ['Não foi possível confirmar o exame aberto', 'O texto preparado fica no histórico. Com o exame original aberto, use Verificar exame novamente.'],
+    EDITOR_CONTEXT_UNAVAILABLE: ['Não foi possível confirmar o editor do exame', 'Abra o editor no exame original e verifique novamente para inserir o texto preparado.'],
     COMMAND_PROCESSING_FAILED: ['Falha nos comandos médicos', 'A transcrição foi preservada. Tente novamente.'],
     PROCESS_FAILED: ['Não foi possível concluir o processamento', 'Confira o histórico e tente novamente.'],
   };
   for (const code of ['BACKEND_502', 'BACKEND_503', 'BACKEND_504', 'PROXY_ERROR']) messages[code] = ['Serviço de transcrição temporariamente indisponível', 'Seu áudio foi preservado e pode ser processado novamente. Tente novamente em instantes.'];
   function getUserFriendlyError(error = {}) {
-    const [title, message] = messages[error.code] || messages.PROCESS_FAILED;
+    const code = error.code === 'CONTEXT_MISMATCH' && error.technical?.reason === 'EXAM_IDENTITY_UNAVAILABLE' ? 'EXAM_IDENTITY_UNAVAILABLE' : error.code;
+    const [title, message] = messages[code] || messages.PROCESS_FAILED;
+    if (code === 'EXAM_IDENTITY_UNAVAILABLE' && error.technical?.reason === 'ORIGINAL_IDENTITY_INSUFFICIENT') {
+      return { title, message: 'A gravação não tem uma identidade original suficiente. O texto preparado fica no histórico para revisão.' };
+    }
     return { title, message };
   }
   function createProcessingError(stage, error = {}) {
     if (!['authentication', 'capture', 'microphone', 'recording', 'storage', 'audio_storage', 'audio_validation', 'transcription', 'clinical_filter', 'measurements', 'commands', 'command-processing', 'insertion', 'eden-editor', 'eden_submission', 'context', 'recovery'].includes(stage)) stage = 'unknown';
     const aliases = { HTTP_502: 'BACKEND_502', HTTP_503: 'BACKEND_503', HTTP_504: 'BACKEND_504', TIMEOUT: 'TRANSCRIPTION_TIMEOUT', FILTER_FAILED: 'CLINICAL_FILTER_ERROR', INVALID_BLOB: 'AUDIO_EMPTY' };
     const code = aliases[error.code] || error.code || (error.name === 'AbortError' ? 'TRANSCRIPTION_TIMEOUT' : stage === 'eden_submission' ? 'EDEN_SUBMISSION_ERROR' : stage === 'eden-editor' || stage === 'insertion' ? 'EDEN_INSERTION_ERROR' : 'PROCESS_FAILED');
-    const friendly = getUserFriendlyError({ code });
+    const friendly = getUserFriendlyError({ code, technical: error.technical });
     const technical = {};
     for (const key of ['httpStatus', 'upstreamStatus']) if (Number.isInteger(error.technical?.[key])) technical[key] = error.technical[key];
     for (const key of ['upstreamCode', 'requestId', 'originalErrorCode', 'resolvedErrorCode']) if (/^[\w.-]{1,100}$/.test(error.technical?.[key] || '')) technical[key] = error.technical[key];
-    if (['PATIENT_CHANGED', 'EXAM_CHANGED', 'ACCESSION_CHANGED', 'STUDY_CHANGED', 'EXAM_CONTEXT_CHANGED', 'EXAM_CONTEXT_AMBIGUOUS', 'EXAM_IDENTITY_UNAVAILABLE'].includes(error.technical?.reason)) technical.reason = error.technical.reason;
-    if (code === 'CONTEXT_MISMATCH') {
+    if (['PATIENT_CHANGED', 'EXAM_CHANGED', 'ACCESSION_CHANGED', 'STUDY_CHANGED', 'EXAM_CONTEXT_CHANGED', 'EXAM_CONTEXT_AMBIGUOUS', 'EXAM_IDENTITY_UNAVAILABLE',
+      'MISMATCH_PATIENT', 'MISMATCH_EXAM', 'ORIGINAL_IDENTITY_INSUFFICIENT', 'CURRENT_IDENTITY_INSUFFICIENT', 'NO_SHARED_EXAM_IDENTIFIER'].includes(error.technical?.reason)) technical.reason = error.technical.reason;
+    if (['CONTEXT_MISMATCH', 'EXAM_IDENTITY_UNAVAILABLE', 'EDITOR_CONTEXT_UNAVAILABLE', 'EXAM_CONTEXT_CHANGED', 'EXAM_CONTEXT_AMBIGUOUS'].includes(code)) {
       const { contextReason, contextCheck } = error.technical || {};
       if ((technical.reason && technical.reason === contextReason) || ['SESSION_CHANGED', 'OPERATION_INACTIVE', 'EDITOR_CONTEXT_NOT_CAPTURED', 'EDITOR_CONTEXT_UNAVAILABLE',
         'EDITOR_CHANGED', 'URL_CHANGED', 'EXAM_SELECTOR_CHANGED', 'SAVED_PATIENT_MISSING', 'SAVED_EXAM_MISSING',

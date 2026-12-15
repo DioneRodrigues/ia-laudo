@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { detectMedicalCommands } from '../src/services/medicalCommandDetector.js';
 import { filterClinicalDictation } from '../src/services/clinicalDictationFilter.js';
 import { prepareClinicalDictation } from '../src/services/clinicalPipeline.js';
-import { processMedicalCommands, MEDICAL_COMMANDS } from '../src/services/commandProcessor.js';
+import { createMedicalCommandProcessor, processMedicalCommands, MEDICAL_COMMANDS } from '../src/services/commandProcessor.js';
 const mama = { examName: 'Mama' };
 const silent = { info() {}, warn() {} };
 function run(text, context = mama) {
@@ -86,4 +86,26 @@ test('exemplo completo: conversa excluída e três comandos preservados', () => 
 test('exemplo com correção negativa não executa nódulo', () => {
   const result = run('Tá, nódulo hipoecoico. Não, não tem nódulo hipoecoico. Cisto simples, ok. Siliconoma, ok. Birads 1, ok. Tony, você vem aqui, bebezinho de pai...');
   assert.deepEqual(result.details.commands.map(c => c.id), ['mama-cisto-simples', 'mama-siliconoma', 'mama-birads-1']);
+});
+
+test('negação dentro do alias médico pertence ao achado; só a negação externa bloqueia', () => {
+  const medicalCommands = [
+    { id: 'figado', doctorUserId: 'doctor', aliases: ['fígado em grau discreto'], exams: ['abdome'], replacement: 'Fígado em grau discreto' },
+    { id: 'biliar', doctorUserId: 'doctor', aliases: ['Vesicula biliar não visualizada'], exams: ['abdome'], replacement: 'Vesícula biliar: Ausente' },
+    { id: 'solido', aliases: ['nódulo sólido'], exams: ['abdome'], replacement: 'Nódulo sólido identificado' },
+  ];
+  const context = { examName: 'Abdome total', medicalCommands };
+  const input = 'Fígado em grau discreto. Vesícula biliar não visualizada. Não tem nódulo sólido.';
+  const process = createMedicalCommandProcessor(medicalCommands);
+  const details = {};
+  const prepared = prepareClinicalDictation(input, context, silent);
+  const output = process(prepared.text, details, silent, context);
+  assert.deepEqual(detectMedicalCommands(input, context).commands.map(command => [command.id, command.negated]),
+    [['figado', false], ['biliar', false], ['solido', true]]);
+  assert.deepEqual(details.commands.map(command => [command.id, command.executed, command.negated]),
+    [['figado', true, false], ['biliar', true, false]]);
+  assert.match(output, /Vesícula biliar: Ausente/);
+  const denied = {};
+  process('Não foi dito vesícula biliar não visualizada.', denied, silent, context);
+  assert.equal(denied.count, 0);
 });

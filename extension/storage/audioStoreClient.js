@@ -36,5 +36,5 @@
     return connection;
   }
   EV.AudioBroker = { call: async (method, ...args) => (await connect())(method, ...args) };
-  EV.AudioStore = Object.fromEntries(['saveRecording', 'getRecording', 'updateRecording', 'deleteRecording', 'getRecentRecordings', 'cleanupRecordings', 'recoverInterruptedRecordings', 'claim', 'release'].map((method) => [method, (...args) => EV.AudioBroker.call(method, ...args)]));
+  EV.AudioStore = Object.fromEntries(['beginRecording', 'saveRecording', 'getRecording', 'updateRecording', 'deleteRecording', 'getRecentRecordings', 'cleanupRecordings', 'recoverInterruptedRecordings', 'claim', 'release'].map((method) => [method, (...args) => EV.AudioBroker.call(method, ...args)]));
 })();

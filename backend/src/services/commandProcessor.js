@@ -940,7 +940,7 @@ export function createMedicalCommandProcessor(commands) {
     const applied = [];
 
     for (const { start, end, command, alias } of candidates) {
-      if (start < cursor || isMedicalCommandNegated(text, start, end, command))
+      if (start < cursor || isMedicalCommandNegated(text, start))
         continue;
 
       const detectedText = text.slice(start, end);

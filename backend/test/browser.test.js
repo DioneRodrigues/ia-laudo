@@ -456,7 +456,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     assert.equal(log.exam.name, 'Mama');
     assert.equal(log.transcription.originalText, transcript);
     assert.equal(log.error.code, 'CONTEXT_MISMATCH');
-    assert.deepEqual(log.error.technical, { reason: 'STUDY_CHANGED', contextReason: 'STUDY_CHANGED', contextCheck: 'AFTER_TRANSCRIPTION' });
+    assert.deepEqual(log.error.technical, { reason: 'MISMATCH_EXAM', contextReason: 'MISMATCH_EXAM', contextCheck: 'AFTER_TRANSCRIPTION' });
   });
   await t.test('falha na inserção salva transcrição e erro com stage eden-editor', async () => {
     await prepare(true);
@@ -619,7 +619,7 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     assert.equal(await page.evaluate(() => submitClicks), 0);
     assert.equal(await page.evaluate(() => testEditor.getText()), 'Observa-se fígado de dimensões normais.');
   });
-  await t.test('mudança de exame durante espera do botão cancela envio', async () => {
+  await t.test('mudança de rota sem prova de outra identidade cancela o envio pelo editor', async () => {
     await prepare(true); await nativeControls({ disabled: true });
     await page.locator('[data-testid="toggle-eden-ai-dictation-button"] svg').click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
@@ -630,8 +630,11 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
       history.pushState({}, '', '/outro-exame');
       document.querySelector('[data-testid="execute-eden-ai-command-button"]').disabled = false;
     });
-    await page.getByRole('alert').filter({ hasText: /mudou/ }).waitFor();
+    await page.getByRole('alert').filter({ hasText: 'Não foi possível confirmar o editor do exame' }).waitFor();
     assert.equal(await page.evaluate(() => submitClicks), 0);
+    const log = await page.evaluate(() => EdenVoice.LogStore.getLogs().then((logs) => logs[0]));
+    assert.equal(log.error.code, 'EDITOR_CONTEXT_UNAVAILABLE');
+    assert.equal(log.error.technical.contextReason, 'URL_CHANGED');
   });
   await t.test('falha ao inserir impede Criar relatório', async () => {
     await prepare(true); await nativeControls();
@@ -723,16 +726,23 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await prepare(true);
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
-    await page.route('**/transcribe', async (route) => { await gate; await route.fulfill({ json: { success: true, text: 'Não inserir.' } }).catch(() => {}); });
+    await page.route('**/transcribe', async (route) => {
+      await gate;
+      await route.fulfill({ json: { success: true, text: 'Texto preparado.', pipelineVersion: 5 } }).catch(() => {});
+    });
     await page.getByRole('button', { name: 'Iniciar gravação' }).click();
     await page.getByRole('button', { name: 'Finalizar' }).waitFor();
     await page.waitForTimeout(650);
     await page.waitForTimeout(550);
     await page.getByRole('button', { name: 'Finalizar' }).click();
-    await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
-    await page.evaluate(() => history.pushState({}, '', '/outro-exame'));
-    await page.getByRole('alert').filter({ hasText: 'A página ou o editor mudou' }).waitFor();
-    release();
+    try {
+      await Promise.all([
+        page.waitForRequest('**/transcribe'),
+        page.getByRole('button', { name: 'Transcrever', exact: true }).click(),
+      ]);
+      await page.evaluate(() => history.pushState({}, '', '/outro-exame'));
+    } finally { release(); }
+    await page.getByRole('alert').filter({ hasText: 'Não foi possível confirmar o editor do exame' }).waitFor();
     assert.equal(await page.evaluate(() => testEditor.getText()), '');
     await page.unrouteAll({ behavior: 'wait' });
   });

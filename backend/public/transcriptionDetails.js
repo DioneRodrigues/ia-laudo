@@ -93,6 +93,29 @@
     }));
   }
 
+  function examIdentity(log) {
+    const processing = log.processing || {};
+    const fallback = log.error?.technical;
+    const result = processing.identityResult || (fallback?.reason === 'EXAM_IDENTITY_UNAVAILABLE'
+      ? { status: 'UNAVAILABLE', reason: fallback.reason, contextCheck: fallback.contextCheck } : null);
+    const snapshot = (title, value) => el('div', el('h4', title), value ? facts([
+      ['Paciente (ID)', value.identity?.patientId], ['Accession number', value.identity?.accessionNumber],
+      ['Study Instance UID', value.identity?.studyInstanceUID], ['Study ID', value.identity?.studyId],
+      ['Exame (ID)', value.identity?.examId], ['Exame', value.examName],
+      ['Código do procedimento', value.clinical?.procedureCode], ['Código do exame', value.clinical?.examCode],
+      ['Capturado em', value.capturedAt ? format.fullDate(value.capturedAt) : MISSING],
+      ['Fonte', value.source], ['Motivo da captura', value.captureReason],
+    ]) : muted('Nenhuma captura de identidade registrada para esta etapa.'));
+    return section('Identidade do exame',
+      snapshot('Identidade original', log.examSnapshot),
+      log.identityAtStop && snapshot('Identidade ao finalizar a gravação', log.identityAtStop),
+      snapshot('Identidade atual', processing.identityCurrent || processing.finalExamSnapshot),
+      facts([['Resultado', result?.status || 'Sem validação registrada'], ['Motivo', result?.reason],
+        ['Etapa', result?.contextCheck], ['Capturas na etapa', result?.attempts],
+        ['Mudança detectada durante a operação', log.examIdentityInvalidation?.navigationReason || log.examIdentityInvalidation?.reason]]),
+      processing.identityEvents?.length > 0 && technical('Eventos de identidade', processing.identityEvents));
+  }
+
   function renderDetails(container, log) {
     EdenAdminAudio.release();
     const commands = log.commands || [];
@@ -106,7 +129,7 @@
       !log.exam?.contextId && el('p.warning-box', 'Exame não identificado. Comandos médicos específicos desabilitados.'),
       section(log.insertion?.success === true ? 'Texto final inserido no Eden' : 'Texto final preparado',
         log.finalText ? el('p.clinical-text.final-text', log.finalText) : muted('Nenhum texto preparado.')),
-      log.examSnapshot && technical('Identidade do exame', { inicial: log.examSnapshot, últimaDivergência: log.processing?.finalExamSnapshot }),
+      examIdentity(log),
       section('Transcrição original', highlighted(log.transcription?.originalText, commands)),
       section('Comandos identificados', medical.length ? el('ul.record-list', medical.map(medicalCommand)) : muted('Nenhum comando médico identificado.')),
       section('Comandos do sistema', system.length ? el('div.record-list', system.map(command => el('article.record', el('strong', command.label || command.id),

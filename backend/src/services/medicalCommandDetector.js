@@ -8,7 +8,7 @@ export function detectMedicalCommands(text, context = {}) {
   const allowed = (context.medicalCommands ?? MEDICAL_COMMANDS).filter((command) => command.active !== false && (command.exams?.includes('global') || (exam && command.exams?.includes(exam))));
   const commands = findMedicalCommandCandidates(text, allowed, { info() {}, warn() {} }).map(({ start, end, command, alias }) => ({
     id: command.id, ...(command.doctorUserId ? { medicalCommandId: command.id, doctorUserId: command.doctorUserId, replacement: command.replacement, executed: false } : {}), label: command.label || command.id, alias, detectedText: text.slice(start, end), start, end,
-    negated: isMedicalCommandNegated(text, start, end, command),
+    negated: isMedicalCommandNegated(text, start),
   }));
   return { count: commands.length, commands };
 }

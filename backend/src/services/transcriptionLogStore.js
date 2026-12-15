@@ -29,6 +29,8 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
     if (metadata.recordingId && !log.serverAudio) log.recordingId = metadata.recordingId;
     log.audio = { ...log.audio, ...Object.fromEntries(Object.entries(metadata.audio).filter(([, v]) => v !== undefined)) };
     if (metadata.examSnapshot && !log.examSnapshot) log.examSnapshot = metadata.examSnapshot;
+    if (metadata.identityAtStop && !log.identityAtStop) log.identityAtStop = metadata.identityAtStop;
+    if (metadata.examIdentityInvalidation && !log.examIdentityInvalidation) log.examIdentityInvalidation = metadata.examIdentityInvalidation;
     if (input?.processing) log.processing = { ...metadata.processing, attemptCount: log.processing?.attemptCount || metadata.processing.attemptCount };
     if (input?.insertion) log.insertion = metadata.insertion;
   };

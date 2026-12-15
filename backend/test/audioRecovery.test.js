@@ -290,7 +290,7 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
       EdenVoice.getExamSnapshot = () => ({ identity: { patientId: 'patient-2', studyId: 'study-1' }, examName: 'Abdome' });
       const id = await save(); const row = await EdenVoice.RecordingProcessor.processRecording(id);
       return [insertions, row.status, row.processing.lastError.code, row.transcription.originalText, row.processing.lastError.technical.reason];
-    }), [0, 'failed', 'CONTEXT_MISMATCH', 'original', 'PATIENT_CHANGED']);
+    }), [0, 'failed', 'CONTEXT_MISMATCH', 'original', 'MISMATCH_PATIENT']);
   });
   await t.test('player abre diretamente no contexto da extensão e sobrevive ao refresh', async () => {
     await prepare();
@@ -364,5 +364,61 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
     await tab.evaluate(() => EdenVoice.AudioStore.recoverInterruptedRecordings());
     assert.equal(await tab.evaluate(async (id) => (await EdenVoice.AudioStore.getRecording(id)).status, id), 'failed');
     await tab.close();
+  });
+  await t.test('IndexedDB preserva identidade imutável do início e a captura da parada após reload', async () => {
+    await prepare();
+    const id = await page.evaluate(async () => {
+      const id = crypto.randomUUID(), now = new Date().toISOString();
+      const identityAtStart = { identity: { patientId: 'patient-1', studyId: 'study-1' }, capturedAt: now };
+      await EdenVoice.AudioStore.beginRecording({ id, recordingStartedAt: now, identityAtStart });
+      return id;
+    });
+    await prepare(false);
+    const saved = await page.evaluate(async id => {
+      const store = EdenVoice.AudioStore;
+      const draft = await store.getRecording(id);
+      const changed = { identity: { patientId: 'patient-2', studyId: 'study-2' } };
+      await store.updateRecording(id, { identityAtStart: changed, examSnapshot: changed });
+      const identityAtStop = { ...draft.identityAtStart, capturedAt: new Date().toISOString() };
+      await store.saveRecording({ ...draft, status: 'pending', identityAtStart: changed, identityAtStop,
+        audio: { blob: new Blob(['audio'], { type: 'audio/webm' }) } });
+      await store.updateRecording(id, { identityAtStop: changed });
+      const row = await store.getRecording(id);
+      return [draft.status, row.identityAtStart.identity.patientId, row.examSnapshot.identity.studyId,
+        row.identityAtStop.identity.patientId, await row.audio.blob.text()];
+    }, id);
+    assert.deepEqual(saved, ['recording', 'patient-1', 'study-1', 'patient-1', 'audio']);
+  });
+  await t.test('mudança de estudo durante a transcrição é detectada pelo observador e recuperável no histórico', async () => {
+    await prepare();
+    const result = await page.evaluate(async () => {
+      const EV = EdenVoice, id = await save();
+      const marker = document.createElement('div');
+      marker.dataset.studyId = 'study-1';
+      document.body.append(marker);
+      EV.getExamSnapshot = () => ({ identity: { patientId: 'patient-1', studyId: marker.dataset.studyId }, examName: 'Abdome' });
+      EV.ApiClient.request = async ({ path }) => {
+        if (path !== '/transcribe') return { ok: true };
+        calls++;
+        marker.dataset.studyId = 'study-2';
+        await new Promise(resolve => setTimeout(resolve, 30));
+        marker.dataset.studyId = 'study-1';
+        return { ok: true, data: { success: true, originalText: 'texto original', text: 'Texto preparado.', pipelineVersion: 5 } };
+      };
+      const blocked = await EV.RecordingProcessor.processRecording(id);
+      const root = document.querySelector('#history');
+      EV.Monitoring.renderRecordings(root, [blocked], {
+        onRetry: async id => {
+          const row = await EV.RecordingProcessor.processRecording(id);
+          root.dataset.revalidation = row.status;
+        }, onDelete() {}, onBack() {},
+      });
+      return [blocked.processing.lastError.code, blocked.examIdentityInvalidated,
+        blocked.examIdentityInvalidation.navigationReason, blocked.transcription.processedText, insertions];
+    });
+    assert.deepEqual(result, ['CONTEXT_MISMATCH', true, 'EXAM_CHANGED_DURING_PROCESSING', 'Texto preparado.', 0]);
+    await page.getByRole('button', { name: 'Verificar exame novamente' }).click();
+    await page.waitForFunction(() => document.querySelector('#history').dataset.revalidation === 'success');
+    assert.deepEqual(await page.evaluate(() => [calls, insertions]), [1, 1]);
   });
 });

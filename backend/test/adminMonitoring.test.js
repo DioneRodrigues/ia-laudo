@@ -55,6 +55,13 @@ test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros',
   const transvaginal = store.begin({ exam: { name: 'Transvaginal', contextId: 'transvaginal' } });
   const result = prepareClinicalDictation(originalText, { examContextId: 'transvaginal' }, { info() {}, warn() {} });
   store.addTranscript(transvaginal.id, { ...result, originalText, finalText: result.text });
+  const identity = { patientId: 'patient-admin-test', studyId: 'study-admin-test' };
+  store.metadata(transvaginal.id, {
+    examSnapshot: { identity, examName: 'Transvaginal', clinical: { procedureCode: 'TV-TEST' }, source: 'structured_dom' },
+    processing: { identityCurrent: { identity, examName: 'US Transvaginal', source: 'pacs_study' },
+      identityResult: { status: 'MATCH', reason: 'STRUCTURED_IDENTITY_MATCH' },
+      identityEvents: [{ code: 'EXAM_IDENTITY_MATCH', status: 'MATCH' }] },
+  });
   logs = store.list().filter(log => log.id === transvaginal.id);
   await page.reload();
   await page.getByRole('button', { name: 'Detalhes' }).click();
@@ -64,5 +71,8 @@ test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros',
   }
   await panel.getByText('Eventos de medidas', { exact: true }).click();
   assert.match(await panel.textContent(), /VOLUME_CALCULATION_SKIPPED_ALREADY_PROVIDED/);
+  for (const expected of ['Identidade original', 'Identidade atual', 'US Transvaginal', 'TV-TEST', 'MATCH', 'STRUCTURED_IDENTITY_MATCH']) {
+    await panel.getByText(expected, { exact: true }).waitFor();
+  }
   assert.deepEqual(exceptions, []);
 });
