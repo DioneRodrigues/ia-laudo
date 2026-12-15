@@ -52,7 +52,7 @@
     date: value => value ? new Date(value).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) : '—',
     fullDate: value => value ? new Date(value).toLocaleString(locale) : '—',
     number: value => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value ?? 0),
-    size: bytes => bytes >= 1073741824 ? `${format.number(bytes / 1073741824)} GB` : `${format.number((bytes || 0) / 1048576)} MB`,
+    size: bytes => bytes < 1048576 ? `${format.number((bytes || 0) / 1024)} KB` : bytes >= 1073741824 ? `${format.number(bytes / 1073741824)} GB` : `${format.number((bytes || 0) / 1048576)} MB`,
     duration(seconds) {
       if (!Number.isFinite(seconds)) return '—';
       const total = Math.max(0, Math.round(seconds));

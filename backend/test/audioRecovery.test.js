@@ -183,7 +183,7 @@ test('Áudio persistente: IndexedDB nativo, checkpoints e recuperação', { time
       const id = await save(); const row = await EdenVoice.RecordingProcessor.processRecording(id);
       return [row.status, await row.audio.blob.text(), row.processing.retryCount, row.processing.autoRetryable];
     }, response);
-    assert.deepEqual(result, [label === 'network' ? 'pending' : 'failed', 'binary-audio', 1, true]);
+    assert.deepEqual(result, [label === 'network' ? 'pending' : 'failed', 'binary-audio', 1, label !== 'TRANSCRIPTION_EMPTY']);
   });
   await t.test('retry usa o mesmo registro e mesmo áudio', async () => {
     await prepare();

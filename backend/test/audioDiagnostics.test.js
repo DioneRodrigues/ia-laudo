@@ -46,12 +46,13 @@ for (const scenario of [
   { name: 'mutado', amplitude: 0, track: { muted: true }, code: 'AUDIO_TRACK_MUTED', local: true },
   { name: 'curto', amplitude: .02, duration: .2, code: 'AUDIO_TOO_SHORT', local: true },
   { name: 'empty preservado', amplitude: .02, code: 'TRANSCRIPTION_EMPTY', status: 502 },
+  { name: 'caso real: código upstream e baixa energia', amplitude: .000625, spike: .007431982, duration: 1.2836, track: { muted: true, enabled: true, readyState: 'live' }, code: 'TRANSCRIPTION_EMPTY', status: 502, upstream: true },
   { name: '502 real', amplitude: .02, code: 'BACKEND_502', status: 502 },
   { name: 'offline', amplitude: .02, code: 'NETWORK_OFFLINE', offline: true, local: true },
 ]) test(`pipeline: ${scenario.name}; áudio e causa preservados no admin`, async () => {
   const context = await harness(), EV = context.EdenVoice;
   let row = { id: 'test-id', createdAt: new Date().toISOString(), status: 'pending', patient: { name: 'Teste' }, exam: { name: 'Abdome' },
-    audio: { blob: blob(), durationSeconds: scenario.duration || 1, track: scenario.track }, recording: {}, processing: {}, transcription: {}, insertion: {} };
+    audio: { blob: scenario.upstream ? new Blob([new Uint8Array(20463)], { type: 'audio/webm;codecs=opus' }) : blob(), durationSeconds: scenario.duration || 1, track: scenario.track }, recording: {}, processing: {}, transcription: {}, insertion: {} };
   const originalBlob = row.audio.blob;
   // Use the same metadata-only acknowledgement as the extension broker.
   EV.AudioStore = { claim: async () => true, release: async () => {}, getRecording: async () => row, getRecentRecordings: async () => [], cleanupRecordings: async () => {},
@@ -60,7 +61,12 @@ for (const scenario of [
   const update = EV.AudioStore.updateRecording;
   EV.AudioStore.updateRecording = async (...args) => { const result = await update(...args); delete result.audio.blob; return result; };
   const analyze = EV.analyzeRecordedAudio;
-  EV.analyzeRecordedAudio = options => analyze({ ...options, decodeAudio: async () => decoded(scenario.amplitude) });
+  EV.analyzeRecordedAudio = options => analyze({ ...options, decodeAudio: async () => {
+    if (!scenario.spike) return decoded(scenario.amplitude);
+    const samples = new Float32Array(1000).fill(Math.sqrt((1000 * .0006662399 ** 2 - scenario.spike ** 2) / 999));
+    samples[0] = scenario.spike;
+    return { duration: 1.2836, numberOfChannels: 1, getChannelData: () => samples };
+  } });
   EV.CONFIG = { REQUEST_TIMEOUT_MS: 1000, AUTO_SUBMIT: false }; EV.AUDIO_RETENTION = { MAX_AUTO_RETRIES: 3 };
   const snapshot = { identity: { patientId: 'patient', studyId: 'study' }, examName: 'Abdome' };
   row.examSnapshot = snapshot;
@@ -73,7 +79,7 @@ for (const scenario of [
   let calls = 0, event;
   EV.ApiClient = { request: async args => { if (args.path === '/monitoring') { event = args.json; return { ok: true }; }
     calls++;
-    if (scenario.status) return { ok: false, status: scenario.status, data: scenario.code === 'TRANSCRIPTION_EMPTY' ? { code: scenario.code } : {} };
+    if (scenario.status) return { ok: false, status: scenario.status, data: scenario.upstream ? { code: 'BACKEND_502', upstreamCode: scenario.code } : scenario.code === 'TRANSCRIPTION_EMPTY' ? { code: scenario.code } : {} };
     return { ok: true, data: { success: true, text: 'Laudo.', pipelineVersion: 5, clinicalFilter: { mode: 'ai' } } };
   } };
   context.navigator.onLine = !scenario.offline;
@@ -83,6 +89,13 @@ for (const scenario of [
   assert.equal(row.audio.blob, originalBlob);
   if (scenario.code) {
     assert.equal(result.processing.lastError.code, scenario.code);
+    if (scenario.code === 'TRANSCRIPTION_EMPTY') {
+      assert.equal(result.processing.autoRetryable, false);
+      await EV.RecordingProcessor.processRecording(row.id, { automatic: true });
+      assert.equal(calls, 1);
+    }
+    if (scenario.upstream) assert.equal(result.audio.diagnostics.validationReason, 'AUDIO_LOW_ENERGY_SUSPECTED');
+    if (scenario.code === 'BACKEND_502') assert.equal(result.processing.autoRetryable, true);
     if (scenario.offline) { assert.equal(event, undefined); context.navigator.onLine = true; EV.AudioStore.getRecentRecordings = async () => [row]; await EV.RecordingProcessor.flushMonitoring(); }
     const store = createTranscriptionLogStore(); store.receive(event);
     const remote = store.list()[0];
@@ -245,4 +258,54 @@ test('PACS confirma o vínculo entre paciente e UUID do estudo na sessão atual'
   context.fetch = async () => { throw new Error('Sessão indisponível'); };
   const unavailable = await EV.captureExamSnapshot();
   assert.equal(EV.compareExamIdentity(initial.identity, unavailable.identity), 'EXAM_IDENTITY_UNAVAILABLE');
+});
+
+test('monitoramento reúne tentativas e eventos sem deixar evento atrasado vencer', () => {
+  const store = createTranscriptionLogStore();
+  const doctor = { id: 'owner' }, recordingId = 'logical-recording';
+  const attempt = (n, code) => ({ recordingId, eventId: `${n}:error`, status: 'error', error: { code, stage: 'transcription' },
+    processing: { attemptCount: n, checkpoints: [{ attempt: n, stage: 'transcription', status: 'failed', code }] } });
+  const older = store.begin({ doctor, recordingId, attemptCount: 1 });
+  store.receive(attempt(2, 'TRANSCRIPTION_EMPTY'), doctor);
+  store.fail(older.id, 'transcription', '', 50, { code: 'BACKEND_502' });
+  store.checkpoint(older.id, 'transcription', 'failed', 'BACKEND_502');
+  store.receive(attempt(1, 'BACKEND_502'), doctor);
+  store.receive(attempt(2, 'TRANSCRIPTION_EMPTY'), doctor);
+  store.receive(attempt(1, 'BACKEND_502'), { id: 'other-owner' });
+  const list = store.list();
+  assert.equal(list.length, 2);
+  const result = list.find(log => log.doctorUserId === doctor.id);
+  assert.equal(result.error.code, 'TRANSCRIPTION_EMPTY');
+  assert.deepEqual(result.attempts.map(a => a.attempt), [1, 2]);
+  assert.equal(result.processing.checkpoints.length, 2);
+});
+
+test('arquivamento reutiliza a persistência autenticada e não chama o transcritor', async t => {
+  const [{ default: fastify }, { default: multipart }, { default: routes }, fs, os, path] = await Promise.all([
+    import('fastify'), import('@fastify/multipart'), import('../src/routes/transcribe.js'),
+    import('node:fs/promises'), import('node:os'), import('node:path'),
+  ]);
+  const app = fastify();
+  const uploadsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eden-archive-test-'));
+  t.after(async () => { await app.close(); await fs.rm(uploadsDir, { recursive: true, force: true }); });
+  await app.register(multipart);
+  app.decorateRequest('user', null);
+  app.addHook('onRequest', async req => { req.user = { id: 'owner' }; });
+  const id = '1c740857-808c-47cf-b9a2-a54ef288a677';
+  let persisted = 0, transcribed = 0;
+  const row = { id, recordingId: id, status: 'STORED' };
+  await app.register(routes, {
+    uploadsDir, logStore: createTranscriptionLogStore(),
+    recordings: { enabled: true, persist: async request => { assert.equal(request.recordingId, id); persisted++; return row; },
+      startProcessing: async () => row, finishProcessing: async (_, __, failed) => { assert.equal(failed, true); return { ...row, status: 'FAILED' }; } },
+    transcribeAudio: async () => { transcribed++; return 'texto'; },
+  });
+  const data = JSON.stringify({ audio: { diagnostics: { valid: false, code: 'AUDIO_SILENT' } } });
+  const payload = `--b\r\nContent-Disposition: form-data; name="recordingId"\r\n\r\n${id}\r\n--b\r\nContent-Disposition: form-data; name="monitoring"\r\n\r\n${data}\r\n--b\r\nContent-Disposition: form-data; name="audio"; filename="x.webm"\r\nContent-Type: audio/webm\r\n\r\naudio\r\n--b--\r\n`;
+  const response = await app.inject({ method: 'POST', url: '/recordings/archive', headers: { 'content-type': 'multipart/form-data; boundary=b' }, payload });
+  assert.equal(response.statusCode, 422);
+  assert.equal(response.json().code, 'AUDIO_SILENT');
+  assert.equal(response.json().serverAudio.persisted, true);
+  assert.equal(persisted, 1);
+  assert.equal(transcribed, 0);
 });

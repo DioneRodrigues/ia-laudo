@@ -17,7 +17,7 @@ export default async function adminRecordingRoutes(app, { database, recordings, 
   app.get('/admin/recordings', async r => ({ success: true, data: { recordings: (await recordings.list(r.query)).map(publicRecording) } }));
   app.get('/admin/recordings/:id', async r => ({ success: true, data: { recording: publicRecording(await recordings.get(r.params.id)) } }));
   // Same monitoring data, accessible with the existing opaque ADMIN session.
-  app.get('/admin/transcription-logs', async () => ({ success: true, data: { logs: store.list() } }));
+  app.get('/admin/transcription-logs', async () => ({ success: true, data: { logs: store.list(await recordings.readAttemptHistory?.().catch(() => []) || []) } }));
   app.get('/admin/recordings/:id/audio', async (r, reply) => {
     if (!recordings.enabled) audioError('AUDIO_STORAGE_DISABLED');
     const row = await recordings.get(r.params.id);

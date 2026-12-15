@@ -29,7 +29,7 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
     if (metadata.recordingId && !log.serverAudio) log.recordingId = metadata.recordingId;
     log.audio = { ...log.audio, ...Object.fromEntries(Object.entries(metadata.audio).filter(([, v]) => v !== undefined)) };
     if (metadata.examSnapshot && !log.examSnapshot) log.examSnapshot = metadata.examSnapshot;
-    if (input?.processing) log.processing = metadata.processing;
+    if (input?.processing) log.processing = { ...metadata.processing, attemptCount: log.processing?.attemptCount || metadata.processing.attemptCount };
     if (input?.insertion) log.insertion = metadata.insertion;
   };
   return Object.freeze({
@@ -40,7 +40,7 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
     receive(input, doctor) {
       const existing = logs.find(log => log.eventId === input.eventId && log.doctorUserId === (doctor?.id || null));
       if (existing) return existing.id;
-      const { id } = this.begin({ doctor, patient: { patientName: input.patient?.name, gender: input.patient?.gender, age: input.patient?.age }, exam: input.exam, audio: input.audio, recordingStartedAt: input.timestamp });
+      const { id } = this.begin({ doctor, patient: { patientName: input.patient?.name, gender: input.patient?.gender, age: input.patient?.age }, exam: input.exam, audio: input.audio, recordingId: input.recordingId, attemptCount: input.processing?.attemptCount || 1, recordingStartedAt: input.timestamp });
       const log = get(id); mergeMetadata(log, input);
       log.eventId = safeString(input.eventId, 180);
       log.status = input.status === 'success' ? 'success' : 'error';
@@ -48,12 +48,16 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
       completionTokens.delete(id);
       return id;
     },
-    begin({ doctor, patient, exam, audio, recordingStartedAt, recordingFinishedAt }) {
+    begin({ doctor, patient, exam, audio, recordingId, recordingStartedAt, recordingFinishedAt, attemptCount }) {
+      const previousAttempt = recordingId && doctor?.id ? Math.max(0, ...logs.filter(log =>
+        log.recordingId === recordingId && log.doctorUserId === doctor.id).map(log => log.processing?.attemptCount || 0)) : 0;
+      const attempt = Number.isSafeInteger(attemptCount) && attemptCount >= 1 ? attemptCount : previousAttempt + 1;
       const id = randomUUID();
       const token = randomBytes(32).toString('base64url');
       const now = new Date().toISOString();
       const log = {
-        id,
+        ...(recordingId ? { processing: { attemptCount: attempt } } : {}),
+        id, recordingId: safeString(recordingId, 100) || undefined,
         doctorUserId: doctor?.id || null, doctorName: doctor?.name || null, doctorLogin: doctor?.login || null,
         timestamp: safeDate(recordingStartedAt) || now,
         date: null,
@@ -89,6 +93,7 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
       return { id, token };
     },
     serverAudio(id, metadata) { const log = get(id); if (log) { log.serverAudio = structuredClone(metadata); log.recordingId = metadata.recordingId; } },
+    attemptMetadata(id) { return structuredClone(get(id)?.processing || {}); },
     serverAudioFor(id) { return get(id)?.serverAudio; },
     setExamContext(id, exam) {
       const log = get(id);
@@ -156,7 +161,39 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
       log.error = createProcessingError(stage || 'transcription', detail || {});
       return true;
     },
-    list() { return structuredClone(logs); },
+    list(history = []) {
+      const groups = new Map();
+      for (const log of [...logs, ...history]) {
+        const key = log.doctorUserId && log.recordingId ? JSON.stringify([log.doctorUserId, log.recordingId.toLowerCase()]) : log.id;
+        const group = groups.get(key) || [];
+        group.push(log);
+        groups.set(key, group);
+      }
+      const results = [...groups.values()].map(group => {
+        if (!group[0].recordingId || !group[0].doctorUserId) return group[0];
+        const attempts = new Map();
+        for (const log of group) {
+          const number = log.processing?.attemptCount || 1;
+          const attempt = attempts.get(number) || { attempt: number, events: new Map() };
+          const priority = (log.error?.code === 'TRANSCRIPTION_EMPTY' ? 4 : 0) + (log.eventId ? 0 : 2) + (log.status === 'success' || log.status === 'error' ? 1 : 0);
+          if (!attempt.log || priority > attempt.priority) { attempt.log = log; attempt.priority = priority; }
+          for (const event of log.processing?.checkpoints || []) {
+            const eventAttempt = event.attempt || number;
+            const owner = attempts.get(eventAttempt) || (eventAttempt === number ? attempt : { attempt: eventAttempt, events: new Map() });
+            const key = JSON.stringify([event.stage, event.status]);
+            if (!owner.events.has(key)) owner.events.set(key, event);
+            attempts.set(eventAttempt, owner);
+          }
+          attempts.set(number, attempt);
+        }
+        const all = [...attempts.values()].sort((a, b) => a.attempt - b.attempt);
+        const latest = all.filter(item => item.log).at(-1).log;
+        const checkpoints = all.flatMap(item => [...item.events.values()]);
+        return { ...latest, processing: { ...latest.processing, attemptCount: all.at(-1).attempt, checkpoints },
+          attempts: all.map(item => ({ attempt: item.attempt, status: item.log?.status, error: item.log?.error, checkpoints: [...item.events.values()] })) };
+      });
+      return structuredClone(results);
+    },
     clear() { logs.splice(0); completionTokens.clear(); },
   });
 }

@@ -17,7 +17,7 @@
     const isAllowedRoute = (method, path) => (method === 'GET' && path === '/medical-commands')
       || (['GET', 'POST'].includes(method) && path === '/me/medical-commands')
       || (['GET', 'PATCH'].includes(method) && /^\/me\/medical-commands\/[0-9a-f-]{36}$/u.test(path))
-      || (method === 'POST' && ['/transcribe', '/classify-clinical-segments', '/monitoring'].includes(path))
+      || (method === 'POST' && ['/transcribe', '/recordings/archive', '/classify-clinical-segments', '/monitoring'].includes(path))
       || (method === 'POST' && /^\/transcribe\/[0-9a-f-]{36}\/status$/u.test(path));
 
     async function handle(message, sender) {
@@ -42,7 +42,7 @@
       activeRequests.set(message.requestId, controller);
       try {
         const options = { expectedUserId: message.expectedUserId, method, signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error' };
-        if (path === '/transcribe') {
+        if (path === '/transcribe' || path === '/recordings/archive') {
           const { fields } = message;
           const recording = await getRecording?.(message.recordingId);
           options.expectedUserId = recording?.ownerUserId;

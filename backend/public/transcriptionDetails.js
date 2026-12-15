@@ -86,6 +86,7 @@
     const { diagnostics } = audio || {};
     return section('Diagnóstico de áudio', el('p', DIAGNOSIS[diagnostics?.status] || MISSING), technical('Detalhes técnicos do áudio', {
       durationMs: audio?.durationMs ?? (audio?.durationSeconds != null ? audio.durationSeconds * 1000 : null), sizeBytes: audio?.sizeBytes, mimeType: audio?.mimeType,
+      validationDecision: diagnostics?.validationDecision || diagnostics?.code || diagnostics?.status, validationReason: diagnostics?.validationReason,
       enabled: diagnostics?.track?.enabled, muted: diagnostics?.track?.muted, readyState: diagnostics?.track?.readyState, rms: diagnostics?.signal?.rms, peak: diagnostics?.signal?.peak,
     }));
   }
@@ -111,6 +112,9 @@
       section('Medidas e cálculo de volume', measures.length ? el('div.record-list', measures.map(measurement)) : muted('Nenhuma medida identificada.')),
       audio,
       section('Etapas do processamento', steps(log.processing?.checkpoints)),
+      log.attempts?.length > 0 && section('Histórico de tentativas', el('div.record-list', log.attempts.map(attempt =>
+        el('article.record', el('strong', `Tentativa ${attempt.attempt}`), attempt.error && el('p', attempt.error.code),
+          steps(attempt.checkpoints))))),
       clinicalFilter(log),
       section('Atendimento e processamento', facts([
         ['Médico', log.doctorName || log.user?.name || 'Não identificado'], ['Login', log.doctorLogin || 'Não identificado'],
@@ -119,7 +123,7 @@
         ['Duração do áudio', format.duration(log.audio?.durationSeconds)], ['Tamanho', format.size(log.audio?.sizeBytes)],
         ['Tempo de transcrição', log.transcription?.durationMs ? `${format.number(log.transcription.durationMs / 1000)} s` : MISSING],
         ['Tentativas', log.processing?.attemptCount], ['Última tentativa', log.processing?.lastAttemptAt ? format.fullDate(log.processing.lastAttemptAt) : MISSING],
-        ['Reprocessamento', log.processing?.autoRetryable ? 'Pendente no dispositivo de origem' : MISSING], ['Recording ID', log.recordingId && el('code', log.recordingId)],
+        ['Reprocessamento', log.processing?.retryDecision || (log.processing?.autoRetryable ? 'Pendente no dispositivo de origem' : MISSING)], ['Recording ID', log.recordingId && el('code', log.recordingId)],
       ])),
       aiConfiguration(log.aiConfiguration),
       audioDiagnostics(log.audio),

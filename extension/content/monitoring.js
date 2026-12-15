@@ -149,12 +149,12 @@
       const isBusy = busy();
       badge.dataset.status = row.status === 'success' ? 'success' : isBusy ? 'processing' : row.status;
       badge.textContent = row.status === 'success' ? 'Processado' : isBusy ? 'Processando…' : row.status === 'auth_required' ? 'Aguardando login' : row.status === 'failed' ? 'Falha no processamento' : 'Pendente';
-      note.textContent = row.processing?.lastError?.code === 'TRANSCRIPTION_EMPTY' ? 'Nenhuma fala reconhecida. Ouça o áudio antes de tentar novamente.'
+      note.textContent = row.processing?.lastError?.code === 'TRANSCRIPTION_EMPTY' ? 'Nenhuma fala reconhecida. Confira o microfone e faça uma nova gravação.'
         : row.processing?.autoAttempts >= EV.AUDIO_RETENTION.MAX_AUTO_RETRIES ? 'Áudio preservado. Limite automático atingido; reprocese quando desejar.'
           : 'Áudio salvo neste dispositivo.';
       error.hidden = !row.processing?.lastError; error.textContent = row.processing?.lastError?.message || '';
       warning.hidden = !!row.exam?.contextId; warning.textContent = 'Contexto: Não identificado. Comandos específicos desabilitados.';
-      retry.hidden = row.status === 'success' || row.processing?.lastError?.code?.startsWith('AUDIO_'); retry.disabled = isBusy; remove.disabled = isBusy;
+      retry.hidden = row.status === 'success' || row.processing?.lastError?.code === 'TRANSCRIPTION_EMPTY' || row.processing?.lastError?.code?.startsWith('AUDIO_'); retry.disabled = isBusy; remove.disabled = isBusy;
       retry.setAttribute('aria-busy', String(isBusy)); setButton(retry, isBusy ? 'Reprocessando…' : row.status === 'auth_required' ? 'Processar gravação pendente' : 'Reprocessar', 'retry');
       original.replaceChildren(); appendHighlightedText(original, row.transcription?.originalText, row.commands);
       processed.textContent = row.transcription?.processedText || '';

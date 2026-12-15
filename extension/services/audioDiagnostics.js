@@ -3,6 +3,7 @@
   const config = EV.AUDIO_DIAGNOSTIC_CONFIG = Object.freeze({
     MIN_DURATION_MS: 500, MIN_BLOB_BYTES: 1000,
     SILENCE_RMS_THRESHOLD: 0.00001, SILENCE_PEAK_THRESHOLD: 0.0001,
+    LOW_ENERGY_MAX_MS: 1500, LOW_ENERGY_RMS: 0.001, LOW_ENERGY_PEAK: 0.01,
     SILENCE_WARNING_MS: 5000, DECODE_TIMEOUT_MS: 8000,
   });
   EV.getMediaTrackInfo = (track) => {
@@ -12,9 +13,14 @@
       deviceIdAvailable: !!settings.deviceId }; // No hardware identifier or user-provided device name leaves the capture context.
   };
   EV.analyzeRecordedAudio = async ({ blob, durationMs, mediaTrackInfo = {}, decodeAudio } = {}) => {
-    const result = { valid: true, status: 'unknown', sizeBytes: blob?.size || 0, durationMs,
+    const result = { version: 2, valid: true, status: 'unknown', sizeBytes: blob?.size || 0, durationMs,
       mimeType: blob?.type || '', smallBlob: (blob?.size || 0) < config.MIN_BLOB_BYTES, track: mediaTrackInfo, signal: { rms: null, peak: null, hasUsefulSignal: null } };
-    const finish = (status, valid = false) => Object.assign(result, { status, valid, code: ({ empty_blob: 'AUDIO_EMPTY', too_short: 'AUDIO_TOO_SHORT', silent: 'AUDIO_SILENT', track_muted: 'AUDIO_TRACK_MUTED', track_ended: 'AUDIO_TRACK_ENDED', decode_failed: 'AUDIO_DECODE_FAILED' })[status] || null });
+    const finish = (status, valid = false) => {
+      Object.assign(result, { status, valid, code: ({ empty_blob: 'AUDIO_EMPTY', too_short: 'AUDIO_TOO_SHORT', silent: 'AUDIO_SILENT', track_muted: 'AUDIO_TRACK_MUTED', track_ended: 'AUDIO_TRACK_ENDED', decode_failed: 'AUDIO_DECODE_FAILED' })[status] || null });
+      result.validationDecision = status === 'track_muted' ? 'AUDIO_MUTED' : result.code || 'AUDIO_VALID';
+      if (valid && status === 'decode_failed') result.validationDecision = 'AUDIO_UNVERIFIED';
+      return result;
+    };
     if (!blob?.size) return finish('empty_blob');
     if (Number.isFinite(durationMs) && durationMs < config.MIN_DURATION_MS) return finish('too_short');
     let context, timer;
@@ -35,12 +41,16 @@
       const rms = Math.sqrt(sum / count);
       const silent = rms < config.SILENCE_RMS_THRESHOLD && peak < config.SILENCE_PEAK_THRESHOLD;
       result.signal = { rms, peak, hasUsefulSignal: !silent };
-      if (result.decodedDurationMs < config.MIN_DURATION_MS) return finish('too_short');
-      // A muted/ended snapshot does not invalidate useful speech captured before that event.
       if (silent) return finish(mediaTrackInfo.muted || mediaTrackInfo.enabled === false ? 'track_muted' : mediaTrackInfo.readyState === 'ended' ? 'track_ended' : 'silent');
+      if (result.decodedDurationMs <= config.LOW_ENERGY_MAX_MS && rms <= config.LOW_ENERGY_RMS && peak <= config.LOW_ENERGY_PEAK) {
+        result.validationReason = 'AUDIO_LOW_ENERGY_SUSPECTED';
+      }
+      // A muted/ended snapshot does not invalidate useful speech captured before that event.
+
       return finish('ok', true);
     } catch {
-      if (mediaTrackInfo.mutedAtStart && !mediaTrackInfo.everUnmuted) return finish('track_muted');
+      if (mediaTrackInfo.mutedAtStart === true && mediaTrackInfo.everUnmuted === false && (mediaTrackInfo.muted || mediaTrackInfo.enabled === false)) return finish('track_muted');
+      if (Number.isFinite(durationMs) && durationMs < config.MIN_DURATION_MS) return finish('too_short');
       return finish('decode_failed', true); // Decoder failure and small files are not evidence of silence.
     } finally { clearTimeout(timer); if (context) void context.close().catch(() => {}); }
   };

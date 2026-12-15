@@ -57,6 +57,27 @@ export function createAudioRecordingService(database, storage, { now = () => new
       await database.audioRecording.updateMany({ where: { id, processingToken: token, status: 'PROCESSING', deletedAt: null }, data: { status: failed ? 'FAILED' : 'PROCESSED', processingUntil: null, ...(exam ? { examContextId: exam.contextId } : {}) } });
       return database.audioRecording.findUnique({ where: { id } });
     },
+    async auditAttempt(row, { logId, attempt, error, diagnostics, status, processing }) {
+      const metadata = JSON.parse(JSON.stringify({ logId, recording: publicRecording(row), attempt, error, diagnostics, status, processing }));
+      await audit(database, row.doctorUserId, 'AUDIO_PROCESSING_ATTEMPT', 'AudioRecording', row.id, metadata);
+    },
+    async readAttemptHistory() {
+      if (!database?.auditEvent || !enabled) return [];
+      const rows = await database.auditEvent.findMany({
+        where: { action: 'AUDIO_PROCESSING_ATTEMPT', entityType: 'AudioRecording' },
+        orderBy: { createdAt: 'desc' }, take: 500,
+        select: { metadata: true, createdAt: true, actorUserId: true, actor: { select: { name: true, login: true } } },
+      });
+      return rows.filter(row => row.actorUserId && row.metadata?.recording?.recordingId).map(row => {
+        const { logId, recording, attempt, error, diagnostics, status, processing } = row.metadata;
+        return { id: logId, recordingId: recording.recordingId, doctorUserId: row.actorUserId,
+          doctorName: row.actor?.name, doctorLogin: row.actor?.login, timestamp: recording.createdAt,
+          exam: recording.exam, audio: { durationSeconds: recording.durationMs / 1000, sizeBytes: recording.sizeBytes, diagnostics },
+          status: status || (error ? 'error' : 'processing'), error, eventId: logId,
+          processing: { ...processing, attemptCount: attempt, checkpoints: processing?.checkpoints?.length ? processing.checkpoints : error ? [{ attempt, stage: error.stage, code: error.code,
+            status: 'failed', timestamp: row.createdAt.toISOString() }] : [] } };
+      });
+    },
     async clientResult(id, userId, failed, token) { if (!enabled) return; await database.audioRecording.updateMany({ where: { id, doctorUserId: userId, processingToken: token, deletedAt: null, status: { in: ['PROCESSED','FAILED'] } }, data: { status: failed ? 'FAILED' : 'PROCESSED' } }); },
     async get(id) { if (!database) audioError('AUDIO_STORAGE_UNAVAILABLE'); const row = await database.audioRecording.findUnique({ where: { id: recordingId(id) }, include: { doctor: { select: { id: true, name: true } } } }); if (!row) audioError('RECORDING_NOT_FOUND',404); return row; },
     async list(query = {}) { if (!database) audioError('AUDIO_STORAGE_UNAVAILABLE'); const page = Number(query.page || 1); if (!Number.isSafeInteger(page) || page < 1 || page > 100000) audioError('VALIDATION_ERROR',400);

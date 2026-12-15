@@ -50,7 +50,7 @@
     const friendly = getUserFriendlyError({ code });
     const technical = {};
     for (const key of ['httpStatus', 'upstreamStatus']) if (Number.isInteger(error.technical?.[key])) technical[key] = error.technical[key];
-    for (const key of ['upstreamCode', 'requestId']) if (/^[\w.-]{1,100}$/.test(error.technical?.[key] || '')) technical[key] = error.technical[key];
+    for (const key of ['upstreamCode', 'requestId', 'originalErrorCode', 'resolvedErrorCode']) if (/^[\w.-]{1,100}$/.test(error.technical?.[key] || '')) technical[key] = error.technical[key];
     if (['PATIENT_CHANGED', 'EXAM_CHANGED', 'ACCESSION_CHANGED', 'STUDY_CHANGED', 'EXAM_CONTEXT_CHANGED', 'EXAM_CONTEXT_AMBIGUOUS', 'EXAM_IDENTITY_UNAVAILABLE'].includes(error.technical?.reason)) technical.reason = error.technical.reason;
     if (code === 'CONTEXT_MISMATCH') {
       const { contextReason, contextCheck } = error.technical || {};
@@ -66,5 +66,5 @@
     return { stage, code, title: friendly.title, userMessage: friendly.message, message: `${friendly.title}. ${friendly.message}`, technical, timestamp: typeof error.timestamp === 'string' && Number.isFinite(Date.parse(error.timestamp)) ? error.timestamp : new Date().toISOString() };
   }
   globalThis.EdenVoice ||= {};
-  Object.assign(globalThis.EdenVoice, { getUserFriendlyError, createProcessingError });
+  Object.assign(globalThis.EdenVoice, { getUserFriendlyError, createProcessingError, isKnownProcessingCode: code => Object.hasOwn(messages, code) });
 })();
