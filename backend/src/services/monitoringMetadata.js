@@ -34,7 +34,7 @@ export function sanitizePipeline(input) {
   const list = value => Array.isArray(value) ? value.slice(0, 1000) : [];
   const command = c => ({ id: string(c?.id), medicalCommandId: string(c?.medicalCommandId), doctorUserId: string(c?.doctorUserId), executed: bool(c?.executed), label: string(c?.label, 1000), alias: string(c?.alias, 1000), detectedText: string(c?.detectedText, 5000), replacement: string(c?.replacement, 30000), negated: bool(c?.negated), execute: bool(c?.execute) });
   const reason = value => typeof value === 'string' && /^[a-zA-Z_0-9.-]{1,100}$/.test(value) ? value : undefined;
-  const segment = s => ({ id: number(s?.id), text: string(s?.text, 10000), includeInReport: bool(s?.includeInReport), include: bool(s?.include), reason: reason(s?.reason), intent: reason(s?.intent) });
+  const segment = s => ({ id: number(s?.id), text: string(s?.text, 10000), includeInReport: bool(s?.includeInReport), include: bool(s?.include), reason: reason(s?.reason), intent: reason(s?.intent), classifierReason: reason(s?.classifierReason), possibleMeasurementRepair: bool(s?.possibleMeasurementRepair), measurementReviewReason: reason(s?.measurementReviewReason) });
   return {
     originalText: string(input.originalText, 120000), filteredText: string(input.filteredText, 120000), finalText: string(input.finalText, 120000), durationMs: number(input.durationMs),
     clinicalFilter: input.clinicalFilter ? { mode: ['ai', 'deterministic_fallback'].includes(input.clinicalFilter.mode) ? input.clinicalFilter.mode : undefined, fallbackReason: reason(input.clinicalFilter.fallbackReason), segments: list(input.clinicalFilter.segments).map(segment) } : undefined,

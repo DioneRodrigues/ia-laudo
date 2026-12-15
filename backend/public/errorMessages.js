@@ -24,6 +24,7 @@
     TRANSCRIPTION_TIMEOUT: ['A transcrição demorou demais', 'Seu áudio foi preservado. Tente novamente em instantes.'],
     TRANSCRIPTION_EMPTY: ['Nenhuma fala foi reconhecida', 'O áudio foi recebido, mas nenhuma fala pôde ser reconhecida. Você pode ouvir a gravação e tentar novamente.'],
     CLINICAL_FILTER_ERROR: ['Falha no filtro clínico', 'A transcrição foi preservada para revisão. Tente novamente.'],
+    MEASUREMENT_REVIEW_REQUIRED: ['Confira a medida no ditado', 'O trecho foi preservado no histórico. Ouça a gravação e confirme os valores antes de inserir o laudo.'],
     MEASUREMENT_PARSER_ERROR: ['Falha no processamento das medidas', 'A transcrição foi preservada. Revise as medidas antes de continuar.'],
     EDEN_INSERTION_ERROR: ['Não foi possível inserir o texto no Eden', 'O áudio e a transcrição foram preservados. Confira o exame aberto antes de tentar novamente.'],
     EDEN_SUBMISSION_ERROR: ['Texto inserido; envio pendente', 'Envie pelo Eden manualmente após conferir o laudo. O áudio e o texto foram preservados.'],

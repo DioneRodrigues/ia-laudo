@@ -409,6 +409,28 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.locator('.ev-history-content .ev-exam-warning').waitFor();
     assert.match(await page.locator('.ev-history-content').innerText(), /Não identificado/);
   });
+  await t.test('medida mamária incerta fica no histórico sem escrever no TipTap', async () => {
+    await prepare(true);
+    transcript = 'Quatro, poldões, as duas horas da mama direita.';
+    await page.evaluate(() => {
+      document.querySelector('[data-testid="study-reason-trigger"]').textContent = 'Mama';
+    });
+    await page.getByRole('button', { name: 'Iniciar gravação' }).click();
+    await page.getByRole('button', { name: 'Finalizar' }).waitFor();
+    await page.waitForTimeout(1200);
+    await page.getByRole('button', { name: 'Finalizar' }).click();
+    const before = await page.evaluate(() => testEditor.getText());
+    await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: 'Confira a medida no ditado' }).waitFor();
+    assert.equal(await page.evaluate(() => testEditor.getText()), before);
+    const log = await page.evaluate(() => EdenVoice.LogStore.getLogs().then(logs => logs[0]));
+    assert.equal(log.error.code, 'MEASUREMENT_REVIEW_REQUIRED');
+    assert.equal(log.transcription.originalText, transcript);
+    assert.equal(log.finalText, transcript);
+    assert.equal(log.filterDetails.segments[0].reason, 'uncertain_clinical');
+    assert.deepEqual(log.measurements, []);
+    assert.equal(log.insertion.success, false);
+  });
   await t.test('troca do exame após gravar salva transcrição e bloqueia inserção', async () => {
     await prepare(true);
     await page.evaluate(() => {

@@ -57,7 +57,7 @@ export function createPromptService(database, { source = process.env.PROMPT_SOUR
       vocabulary: personal ? vocabulary.values : [], commandAliases: personal ? aliases.values : [] };
     return { content, classifierInstructions: legacy ? template.content : `${CORE_SAFETY_RULES}\n\n[TEMPLATE FUNCIONAL SUBORDINADO]\n${template.content}`,
       contextData, keywords: [...new Set([...ULTRASOUND_TERMS, ...(personal ? vocabulary.values : []), ...(personal ? aliases.values : [])])],
-      metadata: { ...template.metadata, finalPromptHash: promptHash(content), profileApplied: !!personal,
+      metadata: { ...template.metadata, finalPromptHash: promptHash(content), profileApplied: !!personal, speechNotesApplied: !!(personal && doctor.speechNotes?.trim()),
         doctorProfileUpdatedAt: personal ? doctor.profileUpdatedAt : null, vocabularyCount: personal ? vocabulary.values.length : 0,
         commandAliasCount: personal ? aliases.values.length : 0, lexicalTruncated: !!personal && (vocabulary.truncated || aliases.truncated) } };
   }
@@ -76,5 +76,5 @@ export function classifierPromptRequest(prompt, examContext, segments) {
 export function transcriptionPromptUsage(prompt, sent = true) {
   const content = prompt?.content ?? ULTRASOUND_TRANSCRIPTION_CONTEXT;
   return { ...(prompt?.metadata || metadata('transcription.base', null, 'legacy_fallback', content, 'LEGACY_CONFIGURED')),
-    applied: sent, profileApplied: !!sent && !!prompt?.metadata?.profileApplied, finalPromptHash: sent ? promptHash(content) : null };
+    applied: sent, profileApplied: !!sent && !!prompt?.metadata?.profileApplied, speechNotesApplied: !!sent && !!prompt?.metadata?.speechNotesApplied, finalPromptHash: sent ? promptHash(content) : null };
 }

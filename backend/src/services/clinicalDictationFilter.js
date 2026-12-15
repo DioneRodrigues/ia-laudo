@@ -1,6 +1,6 @@
 import { detectSystemCommands } from './systemCommandDetector.js';
 import { detectMedicalCommands } from './medicalCommandDetector.js';
-import { DICTATION_PATTERNS as P, EXAM_REPORT_TERMS, normalizeClinical } from '../config/clinicalDictation.js';
+import { DICTATION_PATTERNS as P, EXAM_REPORT_TERMS, normalizeClinical, PATIENT_MOVEMENT } from '../config/clinicalDictation.js';
 import { resolveExamContext } from '../config/examCatalog.js';
 
 import { splitDictation, stripTrailingFillers } from './clinicalText.js';
@@ -22,7 +22,7 @@ export function filterClinicalDictation(text, context = {}, details = {}) {
     const value = normalizeClinical(stripTrailingFillers(text));
     let intent = 'unknown';
     if (P.question.test(value)) intent = 'question';
-    else if (P.instruction.test(value)) intent = 'instruction';
+    else if (PATIENT_MOVEMENT.test(value) || P.instruction.test(value)) intent = 'instruction';
     else if (P.patient.test(value)) intent = 'patient_answer';
     else if (P.conversation.test(value)) intent = 'conversation';
     else if (P.report.test(value) || EXAM_REPORT_TERMS[exam]?.test(value)

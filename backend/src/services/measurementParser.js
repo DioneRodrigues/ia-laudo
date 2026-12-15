@@ -1,5 +1,5 @@
 import { detectMeasurementSegment } from './measurementDetector.js';
-import { MEASUREMENT_RULES, normalizeClinical } from '../config/clinicalDictation.js';
+import { DICTATION_PATTERNS as P, MEASUREMENT_RULES, normalizeClinical } from '../config/clinicalDictation.js';
 import { splitDictation } from './clinicalText.js';
 const words = { zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20 };
 export function normalizeMeasurementNumbers(text) {
@@ -23,6 +23,22 @@ export function joinMeasurementContinuation(previous, next, context) {
   if (rule?.competingTarget?.test(start)) return null;
   return `${previous.replace(/[.]$/u, '')} ${next}`;
 }
+// A localização no relógio mamário não representa uma dimensão.
+const breastClock = new RegExp(`^(${number}.*?)\\s*,?\\s+as?\\s+(\\d{1,2})\\s+horas?[,\\s]+(?:(?:da|na)\\s+)?mama\\s+(?:direita|esquerda)[.!]?$`, 'u');
+const breastDimensions = new RegExp(`^${number}(?:\\s*(?:por|x|vezes|×)\\s*${number}){0,2}(?:\\s*${unit})?$`, 'u');
+const uncertainDimensions = new RegExp(`^${number}[,\\s]+[a-z]{2,}(?:\\s+${number})?[,]?$`, 'u');
+export function detectBreastClockMeasurement(text, examContext) {
+  if (examContext !== 'mama' || text.includes('?')) return null;
+  const value = normalizeMeasurementNumbers(text).trim();
+  if (P.instruction.test(value) || P.question.test(value) || P.patient.test(value) || P.conversation.test(value)) return null;
+  // Decimal dots are valid in the dimension prefix.
+  const match = value.match(breastClock);
+  if (!match || +match[2] < 1 || +match[2] > 12) return null;
+  const prefix = match[1].replace(/,\s*$/u, '').trim();
+  if (breastDimensions.test(prefix)) return { reason: 'clinical_location', dimensions: prefix };
+  if (uncertainDimensions.test(prefix)) return { reason: 'uncertain_clinical', possibleMeasurementRepair: true };
+  return null;
+}
 const axisName = (s) => /^(ap|antero)/.test(s) ? 'anteroposterior' : /^trans/.test(s) ? 'transverse' : 'longitudinal';
 export function parseMeasurements(text, context = {}, details = {}) {
   const measurements = [];
@@ -34,7 +50,9 @@ export function parseMeasurements(text, context = {}, details = {}) {
     }
   }
   for (const [index, sentence] of sentences.entries()) {
-    let s = normalizeMeasurementNumbers(sentence);
+    const breastLocation = detectBreastClockMeasurement(sentence, context.examContext);
+    if (breastLocation?.possibleMeasurementRepair) continue;
+    let s = breastLocation?.dimensions ?? normalizeMeasurementNumbers(sentence);
     if (doppler.test(s)) continue;
     if (!/\b(rim|coledoco)\b/.test(s) && /^\d/.test(s)) {
       const previous = normalizeClinical(sentences[index - 1] || '');

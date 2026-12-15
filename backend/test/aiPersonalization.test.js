@@ -72,3 +72,22 @@ test('perfil malicioso permanece no input JSON de baixa prioridade do filtro', a
   assert.ok(!request.instructions.includes(doctor.speechNotes));
   assert.equal(JSON.parse(request.input).contextData.doctorProfile.speechNotes, doctor.speechNotes);
 });
+
+test('speechNotes pessoais chegam à transcrição com template ausente e ficam isoladas por médico', async () => {
+  const notes = 'Atenção à pronúncia de medidas. Preserve valores e lateralidade.';
+  const database = {
+    promptTemplate: { findFirst: async () => null },
+    doctorProfile: { findUnique: async ({ where: { userId } }) => userId === 'doctor-a' ? { active: true, speechNotes: notes } : null },
+    doctorVocabularyTerm: { findMany: async () => [] },
+    $transaction: reads => Promise.all(reads),
+  };
+  const service = createProcessingContextService(database, { load: async () => [] }, { source: 'database', profileEnabled: true });
+  const load = id => service.load({ user: { id, role: 'DOCTOR' } }, 'Mama');
+  const [a, b] = await Promise.all([load('doctor-a'), load('doctor-b')]);
+  assert.equal(a.transcriptionPrompt.metadata.fallbackReason, 'PROMPT_NOT_FOUND');
+  assert.equal(transcriptionPromptUsage(a.transcriptionPrompt).speechNotesApplied, true);
+  assert.equal(transcriptionPromptUsage(a.transcriptionPrompt, false).speechNotesApplied, false);
+  assert.equal(transcriptionPromptUsage(b.transcriptionPrompt).speechNotesApplied, false);
+  assert.ok(a.transcriptionPrompt.content.includes(notes));
+  assert.ok(!b.transcriptionPrompt.content.includes(notes));
+});

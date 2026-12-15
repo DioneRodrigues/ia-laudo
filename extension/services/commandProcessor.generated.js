@@ -226,12 +226,13 @@
 
   // src/config/clinicalDictation.js
   var normalizeClinical = (text) => String(text || "").normalize("NFD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase();
+  var PATIENT_MOVEMENT = /^(?:(?:abaixa|abaixe|levanta|levante) (?:esse |este |o |a )?(?:braco|mao)|(?:dobra|dobre) (?:esse |este |o )?joelho)\b/u;
   var DICTATION_PATTERNS = {
     instruction: /\b(respira|respire|prenda a respiracao|ench[ae](?: bem)? o peito|pode respirar|deite|vire|levante|(?:va|ir) ao banheiro|esvazie a bexiga|coloque (?:o pe|o calcanhar|um calcanhar)|pode se vestir)\b/,
     question: /^(voce|a senhora|o senhor|ja fez|teve|tem|alguma cirurgia|algum cancer|algum nodulo|sente dor|esta sentindo|usa medicamento)\b/,
     patient: /^(sim|nao[, ]|eu|ja fiz|fiz|tive|tenho|sinto|uso|minha|meu)\b/,
     conversation: /\b(senhora|senhor|voce|ta legal|tudo bem|obrigad[oa]|consulta|convenio|pagamento|recepcao|ano passado|eu|minha|meu|tenho|tive|fiz)\b/,
-    report: /^(observa-se|presenca d[eo]|ausencia d[aeo]|paciente refere|sem vascularizacao|textura|ecogenicidade|contornos|limites|bi[ -]?rads|ti[ -]?rads|chammas|hemangioma|nodulo|cisto|miometrio|endometrio|ovario|utero|rim|figado|vesicula|coledoco|pancreas|baco|aorta|medindo|mede)\b/,
+    report: /^(observa-se|presenca d[eo]|ausencia d[aeo]|paciente refere|sem vascularizacao|textura|ecogenicidade|contornos|limites|bi[ -]?rads|ti[ -]?rads|chammas|hemangioma|nodulo|cistos?|imagens anecoicas|conclusao|miometrio|endometrio|ovario|utero|rim|figado|vesicula|coledoco|pancreas|baco|aorta|medindo|mede)\b/,
     axes: /\b(longitudinal|antero[ -]?posterior|ap|transversal|transverso)\b/
   };
   var EXAM_REPORT_TERMS = {
@@ -1165,7 +1166,7 @@
     return classification;
   }
   function buildFilteredText(originalSegments, classification) {
-    validateClassification(originalSegments, classification, [...CLASSIFICATION_REASONS, "medical_command", "clinical_measurement", "strong_clinical_measurement", "negated_medical_command"]);
+    validateClassification(originalSegments, classification, [...CLASSIFICATION_REASONS, "medical_command", "clinical_measurement", "strong_clinical_measurement", "negated_medical_command", "clinical_location", "uncertain_clinical"]);
     const included = new Set(classification.segments.filter((s) => s.include).map((s) => s.id));
     return originalSegments.filter((s) => included.has(s.id)).map((s) => s.text).join(" ");
   }
@@ -1312,7 +1313,7 @@
       const value = normalizeClinical(stripTrailingFillers(text2));
       let intent = "unknown";
       if (DICTATION_PATTERNS.question.test(value)) intent = "question";
-      else if (DICTATION_PATTERNS.instruction.test(value)) intent = "instruction";
+      else if (PATIENT_MOVEMENT.test(value) || DICTATION_PATTERNS.instruction.test(value)) intent = "instruction";
       else if (DICTATION_PATTERNS.patient.test(value)) intent = "patient_answer";
       else if (DICTATION_PATTERNS.conversation.test(value)) intent = "conversation";
       else if (DICTATION_PATTERNS.report.test(value) || EXAM_REPORT_TERMS[exam]?.test(value) || /^\d/.test(value) && DICTATION_PATTERNS.axes.test(value)) intent = "report";
@@ -1361,6 +1362,20 @@
     if (rule?.competingTarget?.test(start)) return null;
     return `${previous.replace(/[.]$/u, "")} ${next}`;
   }
+  var breastClock = new RegExp(`^(${number2}.*?)\\s*,?\\s+as?\\s+(\\d{1,2})\\s+horas?[,\\s]+(?:(?:da|na)\\s+)?mama\\s+(?:direita|esquerda)[.!]?$`, "u");
+  var breastDimensions = new RegExp(`^${number2}(?:\\s*(?:por|x|vezes|\xD7)\\s*${number2}){0,2}(?:\\s*${unit})?$`, "u");
+  var uncertainDimensions = new RegExp(`^${number2}[,\\s]+[a-z]{2,}(?:\\s+${number2})?[,]?$`, "u");
+  function detectBreastClockMeasurement(text, examContext) {
+    if (examContext !== "mama" || text.includes("?")) return null;
+    const value = normalizeMeasurementNumbers(text).trim();
+    if (DICTATION_PATTERNS.instruction.test(value) || DICTATION_PATTERNS.question.test(value) || DICTATION_PATTERNS.patient.test(value) || DICTATION_PATTERNS.conversation.test(value)) return null;
+    const match = value.match(breastClock);
+    if (!match || +match[2] < 1 || +match[2] > 12) return null;
+    const prefix = match[1].replace(/,\s*$/u, "").trim();
+    if (breastDimensions.test(prefix)) return { reason: "clinical_location", dimensions: prefix };
+    if (uncertainDimensions.test(prefix)) return { reason: "uncertain_clinical", possibleMeasurementRepair: true };
+    return null;
+  }
   var axisName = (s) => /^(ap|antero)/.test(s) ? "anteroposterior" : /^trans/.test(s) ? "transverse" : "longitudinal";
   function parseMeasurements(text, context = {}, details = {}) {
     const measurements = [];
@@ -1372,7 +1387,9 @@
       }
     }
     for (const [index, sentence] of sentences.entries()) {
-      let s = normalizeMeasurementNumbers(sentence);
+      const breastLocation = detectBreastClockMeasurement(sentence, context.examContext);
+      if (breastLocation?.possibleMeasurementRepair) continue;
+      let s = breastLocation?.dimensions ?? normalizeMeasurementNumbers(sentence);
       if (doppler.test(s)) continue;
       if (!/\b(rim|coledoco)\b/.test(s) && /^\d/.test(s)) {
         const previous = normalizeClinical(sentences[index - 1] || "");
@@ -1492,6 +1509,22 @@
       const measurementContext = { examContext };
       const measurementParts = [];
       for (const [index, segment] of segments.entries()) {
+        const location = detectBreastClockMeasurement(segment.text, examContext);
+        if (location) {
+          segment.classifierReason = segment.reason || segment.intent;
+          segment.reason = location.reason;
+          segment.intent = location.reason === "uncertain_clinical" ? location.reason : "report";
+          segment.includeInReport = true;
+          if (location.possibleMeasurementRepair) {
+            segment.possibleMeasurementRepair = true;
+            segment.measurementReviewReason = "DIMENSION_NOT_CONFIRMED";
+            filterDetails.measurementError = "MEASUREMENT_REVIEW_REQUIRED";
+          }
+        } else if (PATIENT_MOVEMENT.test(normalizeClinical(segment.text))) {
+          segment.intent = "instruction";
+          segment.reason = "instruction";
+          segment.includeInReport = false;
+        }
         const previous = segments[index - 1];
         const joined = previous?.includeInReport && joinMeasurementContinuation(previous.text, segment.text, measurementContext);
         if (joined) {
@@ -1524,7 +1557,12 @@
       logger.warn("[Eden Voice] Falha nas medidas; texto cl\xEDnico preservado");
     }
     const mode = options.classification ? options.mode || "ai" : "deterministic_fallback";
-    const clinicalFilter = { mode, fallbackReason: options.classification ? null : "AI_CLASSIFIER_NOT_CALLED", aiStatus: { state: options.classification ? "completed" : "not_called", called: false, code: options.classification ? null : "AI_CLASSIFIER_NOT_CALLED", status: null, reason: options.classification ? null : "local_deterministic_recovery" }, segments: (filterDetails.segments || []).map((s, id) => ({ id, include: s.includeInReport, reason: s.reason || s.intent })) };
+    const clinicalFilter = { mode, fallbackReason: options.classification ? null : "AI_CLASSIFIER_NOT_CALLED", aiStatus: { state: options.classification ? "completed" : "not_called", called: false, code: options.classification ? null : "AI_CLASSIFIER_NOT_CALLED", status: null, reason: options.classification ? null : "local_deterministic_recovery" }, segments: (filterDetails.segments || []).map((s, id) => ({
+      id,
+      include: s.includeInReport,
+      reason: s.reason || s.intent,
+      ...s.possibleMeasurementRepair ? { possibleMeasurementRepair: true, measurementReviewReason: s.measurementReviewReason } : {}
+    })) };
     filterDetails.mode = mode;
     logger.info(`[Eden Voice] Clinical filter: ${mode === "ai" ? "AI" : mode}`);
     logger.info(`[Eden Voice] Segments: ${clinicalFilter.segments.length}`);

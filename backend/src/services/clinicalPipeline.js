@@ -3,8 +3,9 @@ import { segmentTranscription, buildFilteredText } from './clinicalSegmenter.js'
 import { detectMeasurements } from './measurementDetector.js';
 import { detectMedicalCommands } from './medicalCommandDetector.js';
 import { filterClinicalDictation } from './clinicalDictationFilter.js';
-import { parseMeasurements, renderMeasurements, joinMeasurementContinuation } from './measurementParser.js';
+import { parseMeasurements, renderMeasurements, joinMeasurementContinuation, detectBreastClockMeasurement } from './measurementParser.js';
 import { calculateMeasurements } from './measurementCalculator.js';
+import { normalizeClinical, PATIENT_MOVEMENT } from '../config/clinicalDictation.js';
 import { resolveExamContext } from '../config/examCatalog.js';
 export function prepareClinicalDictation(originalText, context = {}, logger = console, options = {}) {
   const examContext = context.resolvedExam ? context.resolvedExam.id : context.examContext || resolveExamContext(context.examName).id;
@@ -39,6 +40,23 @@ export function prepareClinicalDictation(originalText, context = {}, logger = co
     const measurementContext = { examContext };
     const measurementParts = [];
     for (const [index, segment] of segments.entries()) {
+      const location = detectBreastClockMeasurement(segment.text, examContext);
+      if (location) {
+        segment.classifierReason = segment.reason || segment.intent;
+        segment.reason = location.reason;
+        segment.intent = location.reason === 'uncertain_clinical' ? location.reason : 'report';
+        segment.includeInReport = true;
+        if (location.possibleMeasurementRepair) {
+          segment.possibleMeasurementRepair = true;
+          segment.measurementReviewReason = 'DIMENSION_NOT_CONFIRMED';
+          // Earlier extensions already stop before insertion on measurement errors.
+          filterDetails.measurementError = 'MEASUREMENT_REVIEW_REQUIRED';
+        }
+      } else if (PATIENT_MOVEMENT.test(normalizeClinical(segment.text))) {
+        segment.intent = 'instruction';
+        segment.reason = 'instruction';
+        segment.includeInReport = false;
+      }
       const previous = segments[index - 1];
       const joined = previous?.includeInReport && joinMeasurementContinuation(previous.text, segment.text, measurementContext);
       if (joined) {
@@ -69,7 +87,8 @@ export function prepareClinicalDictation(originalText, context = {}, logger = co
     }
   } catch { filterDetails.measurementError = 'MEASUREMENT_PARSER_ERROR'; logger.warn('[Eden Voice] Falha nas medidas; texto clínico preservado'); }
   const mode = options.classification ? (options.mode || 'ai') : 'deterministic_fallback';
-  const clinicalFilter = { mode, fallbackReason: options.classification ? null : 'AI_CLASSIFIER_NOT_CALLED', aiStatus: { state: options.classification ? 'completed' : 'not_called', called: false, code: options.classification ? null : 'AI_CLASSIFIER_NOT_CALLED', status: null, reason: options.classification ? null : 'local_deterministic_recovery' }, segments: (filterDetails.segments || []).map((s, id) => ({ id, include: s.includeInReport, reason: s.reason || s.intent })) };
+  const clinicalFilter = { mode, fallbackReason: options.classification ? null : 'AI_CLASSIFIER_NOT_CALLED', aiStatus: { state: options.classification ? 'completed' : 'not_called', called: false, code: options.classification ? null : 'AI_CLASSIFIER_NOT_CALLED', status: null, reason: options.classification ? null : 'local_deterministic_recovery' }, segments: (filterDetails.segments || []).map((s, id) => ({ id, include: s.includeInReport, reason: s.reason || s.intent,
+    ...(s.possibleMeasurementRepair ? { possibleMeasurementRepair: true, measurementReviewReason: s.measurementReviewReason } : {}) })) };
   filterDetails.mode = mode;
   logger.info(`[Eden Voice] Clinical filter: ${mode === 'ai' ? 'AI' : mode}`);
   logger.info(`[Eden Voice] Segments: ${clinicalFilter.segments.length}`);

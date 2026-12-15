@@ -20,7 +20,7 @@ export function validateClassification(originalSegments, classification, allowed
   return classification;
 }
 export function buildFilteredText(originalSegments, classification) {
-  validateClassification(originalSegments, classification, [...CLASSIFICATION_REASONS, 'medical_command', 'clinical_measurement', 'strong_clinical_measurement', 'negated_medical_command']);
+  validateClassification(originalSegments, classification, [...CLASSIFICATION_REASONS, 'medical_command', 'clinical_measurement', 'strong_clinical_measurement', 'negated_medical_command', 'clinical_location', 'uncertain_clinical']);
   const included = new Set(classification.segments.filter(s => s.include).map(s => s.id));
   // Never use output text or ordering supplied by the model.
   return originalSegments.filter(s => included.has(s.id)).map(s => s.text).join(' ');

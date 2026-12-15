@@ -204,7 +204,7 @@
       if (row.filterDetails?.failed) throw failure('Filtro indisponível. Transcrição preservada para revisão; inserção automática bloqueada.', 'FILTER_FAILED');
       await mark('clinical_filter');
       stage = 'measurements';
-      if (row.filterDetails?.measurementError) throw failure('Falha nas medidas.', 'MEASUREMENT_PARSER_ERROR');
+      if (row.filterDetails?.measurementError && row.filterDetails.measurementError !== 'MEASUREMENT_REVIEW_REQUIRED') throw failure('Falha nas medidas.', 'MEASUREMENT_PARSER_ERROR');
       await mark('measurements'); await mark('commands');
       if (!row.transcription.processedText.trim()) {
         await checkpoint({ status: 'success', processing: { lastError: null, autoRetryable: false }, insertion: { skipped: true, reason: 'NO_REPORT_SEGMENTS' } });
@@ -216,6 +216,10 @@
       verifiedStudy = currentExam.verifiedStudy;
       validate(currentExam, 'AFTER_TRANSCRIPTION');
       await mark('context');
+      if (row.filterDetails?.measurementError === 'MEASUREMENT_REVIEW_REQUIRED') {
+        stage = 'measurements';
+        throw failure('Trecho clínico preservado para revisão.', 'MEASUREMENT_REVIEW_REQUIRED');
+      }
       stage = 'eden-editor';
       editorLocked = await EV.AudioStore.claim('__eden_editor__');
       if (!editorLocked) throw failure('Outro ditado está sendo inserido. Aguarde e reprocesse esta gravação.', 'EDITOR_BUSY');

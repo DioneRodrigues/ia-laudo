@@ -64,3 +64,51 @@ test('janela anterior de estrutura sem transferir contexto entre órgãos', () =
 test('lesão renal e dimensão negativa não geram volume do rim', () => {
   for (const text of ['Rim direito com cisto 2 x 3 x 4 cm', 'Rim direito -2 x 3 x 4 cm']) assert.equal(measure(text)[0].volume, undefined);
 });
+
+test('trecho mamário incerto sobrevive à classificação como instruction sem recuperar número ausente', () => {
+  const original = 'Quatro, poldões, as duas horas da mama direita.';
+  const classification = { segments: [{ id: 0, include: false, reason: 'instruction' }] };
+  for (const options of [{}, { classification }]) {
+    const result = prepareClinicalDictation(original, { examContext: 'mama' }, silent, options);
+    assert.equal(result.filteredText, original);
+    assert.equal(result.text, original);
+    assert.equal(result.filterDetails.measurementError, 'MEASUREMENT_REVIEW_REQUIRED');
+    assert.equal(result.filterDetails.segments[0].possibleMeasurementRepair, true);
+    assert.equal(result.filterDetails.segments[0].reason, 'uncertain_clinical');
+    assert.deepEqual(result.measurements, []);
+    if (options.classification) assert.equal(result.filterDetails.segments[0].classifierReason, 'instruction');
+  }
+});
+
+test('ditado mamário conserva dimensões, relógio e conclusão e exclui instrução ao paciente', () => {
+  const original = [
+    'Cistos e imagens anecóicas maiores.',
+    'Quatro por dois às duas horas da mama direita.',
+    'Abaixa esse braço, levanta a mão.',
+    'Cistos, imagens anecóicas maiores.',
+    '4,2 às duas horas, mama esquerda.',
+    'Conclusão: pequenas imagens císticas nas mamas, bilaterais.',
+  ];
+  const classification = { segments: original.map((_, id) => ({ id, include: ![1, 4].includes(id), reason: [1, 4].includes(id) ? 'instruction' : 'report' })) };
+  for (const options of [{}, { classification }]) {
+    const result = prepareClinicalDictation(original.join('\n'), { examContext: 'mama' }, silent, options);
+    assert.equal(result.filteredText, original.filter((_, id) => id !== 2).join(' '));
+    assert.match(result.text, /4 x 2 às duas horas da mama direita/);
+    assert.deepEqual(result.measurements.map(m => m.values), [[4, 2]]);
+    assert.equal(result.filterDetails.measurementError, undefined);
+  }
+});
+
+test('frases de espera e movimento não geram medida clínica', () => {
+  const result = prepareClinicalDictation('Quatro pessoas estão esperando. Abaixa esse braço. Dobra o joelho.', { examContext: 'mama' }, silent);
+  assert.deepEqual(result.filterDetails.segments.map(s => s.intent), ['unknown', 'instruction', 'instruction']);
+  assert.deepEqual(result.measurements, []);
+  assert.equal(result.filteredText, '');
+});
+
+test('a hora da localização nunca vira a dimensão que falta', () => {
+  const result = prepareClinicalDictation('4 por às três horas da mama direita.', { examContext: 'mama' }, silent);
+  assert.equal(result.text, '4 por às três horas da mama direita.');
+  assert.equal(result.filterDetails.measurementError, 'MEASUREMENT_REVIEW_REQUIRED');
+  assert.deepEqual(result.measurements, []);
+});
