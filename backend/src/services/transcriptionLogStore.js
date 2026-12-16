@@ -74,6 +74,7 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
           name: safeString(exam?.name, 1000),
           normalizedName: safeString(exam?.normalizedName, 1000),
           contextId: safeString(exam?.contextId, 100),
+          contextTrace: exam?.contextTrace,
           contextLabel: safeString(exam?.contextLabel, 100),
           matchedAlias: safeString(exam?.matchedAlias, 1000),
           source: ['exam_alias', 'structured', 'dictation'].includes(exam?.source) ? exam.source : null,
@@ -97,11 +98,13 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
       return { id, token };
     },
     serverAudio(id, metadata) { const log = get(id); if (log) { log.serverAudio = structuredClone(metadata); log.recordingId = metadata.recordingId; } },
+    processingDecision(id, decision) { const log = get(id); if (log) Object.assign(log.processing ??= {}, decision); },
+    audioDigest(id, sha256) { const log = get(id); if (log && /^[a-f0-9]{64}$/u.test(sha256)) log.audioSha256 = sha256; },
     attemptMetadata(id) { return structuredClone(get(id)?.processing || {}); },
     serverAudioFor(id) { return get(id)?.serverAudio; },
     setExamContext(id, exam) {
       const log = get(id);
-      if (log) Object.assign(log.exam, { contextId: exam.contextId, contextLabel: exam.contextLabel, matchedAlias: exam.matchedAlias, source: exam.source, resolution: exam.resolution });
+      if (log) Object.assign(log.exam, { contextId: exam.contextId, contextTrace: exam.contextTrace, contextLabel: exam.contextLabel, matchedAlias: exam.matchedAlias, source: exam.source, resolution: exam.resolution });
     },
     aiConfiguration(id, metadata) {
       const log = get(id); if (!log) return false;
@@ -155,7 +158,11 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
       }
       log.status = status;
       if (metadata) mergeMetadata(log, metadata);
-      log.error = status === 'error' ? createProcessingError(error?.stage || 'transcription', error) : null;
+      const reported = status === 'error' ? createProcessingError(error?.stage || 'transcription', error) : null;
+      if (status === 'error' && log.error?.code === 'TRANSCRIPTION_EMPTY') {
+        Object.assign(log.processing ??= {}, { retryDecision: 'manual_action_required', retryReason: log.error.code,
+          suggestedAction: 'record_again', autoRetryable: false });
+      } else log.error = reported;
       completionTokens.delete(id);
       return true;
     },
@@ -170,7 +177,8 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
     },
     list(history = []) {
       const groups = new Map();
-      for (const log of [...logs, ...history]) {
+      for (const entry of [...logs, ...history]) {
+        const log = entry.error ? { ...entry, error: createProcessingError(entry.error.stage, entry.error) } : entry;
         const key = log.doctorUserId && log.recordingId ? JSON.stringify([log.doctorUserId, log.recordingId.toLowerCase()]) : log.id;
         const group = groups.get(key) || [];
         group.push(log);
@@ -198,9 +206,15 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
         }
         const all = [...attempts.values()].sort((a, b) => a.attempt - b.attempt);
         const latest = all.filter(item => item.log).at(-1).log;
-        const checkpoints = all.flatMap(item => [...item.events.values()]);
+        const attemptCheckpoints = attempt => [...attempt.events.values()].map(event =>
+          event.stage === 'transcription' && event.status === 'failed' && attempt.log?.error?.code === 'TRANSCRIPTION_EMPTY'
+            ? { ...event, code: 'TRANSCRIPTION_EMPTY' } : event);
+        const checkpoints = all.flatMap(attemptCheckpoints);
         return { ...latest, processing: { ...latest.processing, attemptCount: all.at(-1).attempt, checkpoints },
-          attempts: all.map(item => ({ attempt: item.attempt, status: item.log?.status, error: item.log?.error, checkpoints: [...item.events.values()] })) };
+          attempts: all.map(item => ({ attempt: item.attempt, status: item.log?.status, error: item.log?.error,
+            trigger: item.log?.processing?.attemptTrigger, retryDecision: item.log?.processing?.retryDecision,
+            retryReason: item.log?.processing?.retryReason, timestamp: item.log?.processing?.lastAttemptAt || item.log?.attemptTimestamp || item.log?.timestamp,
+            sha256: item.log?.audioSha256 || item.log?.serverAudio?.sha256, checkpoints: attemptCheckpoints(item) })) };
       });
       return structuredClone(results);
     },

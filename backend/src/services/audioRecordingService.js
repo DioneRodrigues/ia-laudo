@@ -72,6 +72,7 @@ export function createAudioRecordingService(database, storage, { now = () => new
         const { logId, recording, attempt, error, diagnostics, status, processing } = row.metadata;
         return { id: logId, recordingId: recording.recordingId, doctorUserId: row.actorUserId,
           doctorName: row.actor?.name, doctorLogin: row.actor?.login, timestamp: recording.createdAt,
+          audioSha256: recording.sha256, attemptTimestamp: row.createdAt.toISOString(),
           exam: recording.exam, audio: { durationSeconds: recording.durationMs / 1000, sizeBytes: recording.sizeBytes, diagnostics },
           status: status || (error ? 'error' : 'processing'), error, eventId: logId,
           processing: { ...processing, attemptCount: attempt, checkpoints: processing?.checkpoints?.length ? processing.checkpoints : error ? [{ attempt, stage: error.stage, code: error.code,

@@ -128,15 +128,24 @@
     const commands = log.commands || [];
     const candidates = (log.commandCandidates || []).filter(candidate => !commands.some(command => command.id === candidate.id && command.detectedText === candidate.detectedText));
     const medical = [...commands, ...candidates], system = log.systemCommands || [], measures = log.measurements || [];
+    const context = log.processing?.contextTrace || log.exam?.contextTrace;
+    const inserted = log.insertion?.success === true && (log.insertion.insertedAt ||
+      log.processing?.checkpoints?.some(point => point.stage === 'insertion' && point.status === 'success'));
     const audio = el('section.detail-section');
     EdenAdminAudio.mount(audio, log.serverAudio);
     container.replaceChildren(...[
       el('div.detail-head', el('div', el('h2', log.patient?.name || 'Paciente não identificado'), el('p', log.exam?.name || 'Exame não identificado'), el('p.hint', format.fullDate(log.timestamp))), statusBadge(log.status)),
       log.error && failure(log.error),
       !log.exam?.contextId && el('p.warning-box', 'Exame não identificado. Comandos médicos específicos desabilitados.'),
-      section(log.insertion?.success === true ? 'Texto final inserido no Eden' : 'Texto final preparado',
+      section(inserted ? 'Texto final inserido no Eden' : 'Texto final preparado',
         log.finalText ? el('p.clinical-text.final-text', log.finalText) : muted('Nenhum texto preparado.')),
       examIdentity(log),
+      section('Resolução do contexto', context ? facts([
+        ['Nome do exame', context.originalName], ['Fonte principal', context.mainSource],
+        ['Candidatos encontrados', context.candidateContexts?.join(', ') || null], ['Aliases', context.matchedAliases?.join(', ') || null],
+        ['Evidência clínica', context.clinicalEvidence?.candidate], ['Resultado', [context.status, context.candidate].filter(Boolean).join(' · ')],
+        ['Motivo', context.decisionReason], ['Conflito', context.conflictingSources?.join(', ') || null],
+      ]) : muted('Este registro não contém o trace do resolvedor.'), context && technical('Trace do resolvedor', context)),
       section('Transcrição original', highlighted(log.transcription?.originalText, commands)),
       section('Comandos identificados', medical.length ? el('ul.record-list', medical.map(medicalCommand)) : muted('Nenhum comando médico identificado.')),
       section('Comandos do sistema', system.length ? el('div.record-list', system.map(command => el('article.record', el('strong', command.label || command.id),
@@ -147,7 +156,9 @@
       section('Etapas do processamento', steps(log.processing?.checkpoints)),
       log.attempts?.length > 0 && section('Histórico de tentativas', el('div.record-list', log.attempts.map(attempt =>
         el('article.record', el('strong', `Tentativa ${attempt.attempt}`), attempt.error && el('p', attempt.error.code),
-          steps(attempt.checkpoints))))),
+          steps(attempt.checkpoints),
+          technical('Auditoria da tentativa', { timestamp: attempt.timestamp, origem: attempt.trigger, retryDecision: attempt.retryDecision,
+            retryReason: attempt.retryReason, sha256: attempt.sha256, resposta: attempt.error?.technical }))))),
       clinicalFilter(log),
       section('Atendimento e processamento', facts([
         ['Médico', log.doctorName || log.user?.name || 'Não identificado'], ['Login', log.doctorLogin || 'Não identificado'],
@@ -158,9 +169,9 @@
         ['Tentativas de processamento', log.processing?.attemptCount], ['Validações de identidade', log.processing?.identityValidationCount],
         ['Capturas de identidade nessas validações', log.processing?.identityCaptureCount],
         ['Processamento', log.processing?.identityPhase === 'awaiting_revalidation' ? 'Concluído' : null],
-        ['Inserção', log.insertion?.success ? 'Concluída' : log.processing?.identityPhase === 'awaiting_revalidation' ? 'Aguardando validação de identidade' : null],
+        ['Inserção', inserted ? 'Concluída' : log.processing?.identityPhase === 'awaiting_revalidation' ? 'Aguardando validação de identidade' : null],
         ['Última tentativa de processamento', log.processing?.lastAttemptAt ? format.fullDate(log.processing.lastAttemptAt) : MISSING],
-        ['Reprocessamento', log.processing?.retryDecision || (log.processing?.autoRetryable ? 'Pendente no dispositivo de origem' : MISSING)], ['Recording ID', log.recordingId && el('code', log.recordingId)],
+        ['Reprocessamento', log.error?.code === 'TRANSCRIPTION_EMPTY' ? 'Gravar novamente' : log.processing?.retryDecision || (log.processing?.autoRetryable ? 'Pendente no dispositivo de origem' : MISSING)], ['Recording ID', log.recordingId && el('code', log.recordingId)],
       ])),
       aiConfiguration(log.aiConfiguration),
       audioDiagnostics(log.audio),

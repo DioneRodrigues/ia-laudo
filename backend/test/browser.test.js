@@ -787,7 +787,8 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
   for (const [label, response, expected] of [
     ['JSON inválido', { status: 200, contentType: 'text/html', body: '<html>erro</html>' }, 'Serviço de transcrição temporariamente indisponível'],
     ['gateway 502 sem JSON', { status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' }, 'Serviço de transcrição temporariamente indisponível'],
-    ['texto ausente', { json: { success: true } }, 'Nenhuma fala foi reconhecida'],
+    ['502 com upstream de fala vazia', { status: 502, json: { upstreamCode: 'TRANSCRIPTION_EMPTY' } }, 'Não foi possível reconhecer a fala'],
+    ['texto ausente', { json: { success: true } }, 'Não foi possível reconhecer a fala'],
     ['erro HTTP', { status: 503, json: { success: false, error: 'Serviço indisponível.' } }, 'Serviço de transcrição temporariamente indisponível'],
   ]) await t.test(`resposta do backend: ${label}`, async () => {
     await prepare(true);
@@ -800,6 +801,18 @@ test('Chrome: TipTap real e fluxo de ditado com microfone simulado', { timeout: 
     await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
     await page.getByRole('alert').filter({ hasText: expected }).waitFor();
     assert.equal(await page.evaluate(() => testEditor.getText()), '');
+    if (label === '502 com upstream de fala vazia') {
+      await page.getByRole('link', { name: /Ouvir áudio/ }).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Tentar novamente', exact: true }).count(), 0);
+      const savedIds = await page.evaluate(async () => (await EdenVoice.AudioStore.getRecentRecordings()).map(row => row.id));
+      await page.getByRole('button', { name: 'Gravar novamente', exact: true }).click();
+      await page.getByRole('button', { name: 'Finalizar' }).waitFor();
+      await page.waitForTimeout(1200);
+      await page.getByRole('button', { name: 'Finalizar' }).click();
+      await page.getByRole('button', { name: 'Transcrever', exact: true }).waitFor();
+      const newIds = await page.evaluate(async () => (await EdenVoice.AudioStore.getRecentRecordings()).map(row => row.id));
+      assert.equal(newIds.filter(id => !savedIds.includes(id)).length, 1);
+    }
     await page.getByRole('button', { name: 'Manter no histórico' }).click();
     await page.getByRole('button', { name: 'Iniciar gravação' }).waitFor();
     await page.unrouteAll({ behavior: 'wait' });

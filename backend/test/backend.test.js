@@ -38,6 +38,8 @@ test('contrato, CORS, limites e exclusão de temporários', async (t) => {
     const response = await app.inject(upload());
     assert.equal(response.statusCode, 200);
     const result = response.json();
+    assert.equal(result.exam.contextTrace.status, 'UNAVAILABLE');
+    delete result.exam.contextTrace;
     assert.deepEqual(Object.fromEntries(Object.entries(result).filter(([key]) => !['logId', 'completionToken'].includes(key))), {
       success: true, originalText: 'Texto de teste.', text: '', filteredText: '', measurementText: '', clinicalFilter: { mode: 'deterministic_fallback', fallbackReason: 'AI_CLASSIFIER_UNKNOWN_ERROR', aiStatus: { state: 'failed', called: true, code: 'AI_CLASSIFIER_UNKNOWN_ERROR', status: null, reason: 'unexpected_error', providerUrl: 'https://api.openai.com/v1/responses' }, examContext: { examName: '', examContextId: null, examResolution: 'unresolved' }, segments: [{ id: 0, include: false, reason: 'unknown' }] }, pipelineVersion: 5, measurements: [], systemCommands: [],
       filterDetails: { mode: 'deterministic_fallback', commandCandidates: [], measurementHints: [], filteredText: '', includedSegments: 0, ignoredSegments: 1, segments: [{ text: 'Texto de teste.', role: 'unknown', intent: 'unknown', includeInReport: false, confidence: 0 }] }, commandProcessing: { success: true }, medicalCommandCount: 0, medicalCommands: [],
@@ -71,7 +73,9 @@ test('contrato, CORS, limites e exclusão de temporários', async (t) => {
     assert.equal(response.statusCode, 200);
     const result = response.json();
     const log = transcriptionLogStore.list().find(entry => entry.id === result.logId);
-    assert.deepEqual(log.exam, {
+    const { contextTrace, ...exam } = log.exam;
+    assert.equal(contextTrace.mainSource, 'examName');
+    assert.deepEqual(exam, {
       name: 'Second Look', normalizedName: 'second look', contextId: 'mama', contextLabel: 'Mama',
       matchedAlias: 'second look', source: 'exam_alias', resolution: 'automatic',
     });

@@ -302,9 +302,10 @@
           waiting: ['Acompanhando o processamento…', 'Outra aba está cuidando deste áudio. O resultado aparecerá aqui.'],
         };
         const progress = ['transcribing', 'submitting'].includes(state) ? stages[progressStage] || stages.preparing : null;
-        get('.ev-status').textContent = progress?.[0] || titles[state];
+        const errorPresentation = errorCode && EV.getUserFriendlyError({ code: errorCode });
+        get('.ev-status').textContent = progress?.[0] || (state === 'ready' && errorPresentation ? errorPresentation.title : titles[state]);
         get('.ev-hint').hidden = !!progress;
-        get('.ev-hint').textContent = progress ? '' : hints[state];
+        get('.ev-hint').textContent = progress ? '' : state === 'ready' && errorPresentation ? '' : hints[state];
         get('.ev-processing').hidden = !progress;
         get('.ev-processing-description').textContent = progress?.[1] || '';
         const done = ['success', 'sent'].includes(state);
@@ -344,7 +345,7 @@
         const buttons = {
           idle: [['Iniciar gravação', 'start', 'mic']], recording: [['Finalizar', 'stop', 'stop'], ['Pausar captura', 'pause', 'pause']],
           paused: [['Retomar captura', 'resume', 'resume'], ['Finalizar', 'stop', 'stop']],
-          ready: errorCode?.startsWith('AUDIO_') ? [['Gravar novamente', 'reset', 'mic'], ['Manter no histórico', 'reset', 'file']] : [[verifyExam ? 'Verificar exame novamente' : errorCode ? 'Tentar novamente' : 'Transcrever', 'transcribe', 'send'], ['Gravar novamente', 'reset', 'mic'], ['Manter no histórico', 'reset', 'file']],
+          ready: errorPresentation?.primaryAction === 'record_again' ? [['Gravar novamente', 'recordAgain', 'mic'], ['Manter no histórico', 'reset', 'file']] : [[verifyExam ? 'Verificar exame novamente' : errorCode ? 'Tentar novamente' : 'Transcrever', 'transcribe', 'send'], ['Gravar novamente', 'reset', 'mic'], ['Manter no histórico', 'reset', 'file']],
           filtered: [['Novo ditado', 'reset', 'mic']], success: [['Novo ditado', 'reset', 'mic']], sent: [['Novo ditado', 'reset', 'mic']],
           recovery: [['Novo ditado', 'reset', 'mic']], error: [['Tentar novo ditado', 'reset', 'mic']],
         };

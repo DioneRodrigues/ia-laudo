@@ -47,6 +47,9 @@ for (const scenario of [
   { name: 'curto', amplitude: .02, duration: .2, code: 'AUDIO_TOO_SHORT', local: true },
   { name: 'empty preservado', amplitude: .02, code: 'TRANSCRIPTION_EMPTY', status: 502 },
   { name: 'caso real: código upstream e baixa energia', amplitude: .000625, spike: .007431982, duration: 1.2836, track: { muted: true, enabled: true, readyState: 'live' }, code: 'TRANSCRIPTION_EMPTY', status: 502, upstream: true },
+  { name: '502 só com upstream TRANSCRIPTION_EMPTY', amplitude: .02, code: 'TRANSCRIPTION_EMPTY', status: 502, upstreamOnly: true },
+  { name: '200 com domínio TRANSCRIPTION_EMPTY', amplitude: .02, code: 'TRANSCRIPTION_EMPTY', status: 200, upstreamOnly: true },
+  { name: '200 com transcrição vazia', amplitude: .02, code: 'TRANSCRIPTION_EMPTY', status: 200, emptyText: true },
   { name: '502 real', amplitude: .02, code: 'BACKEND_502', status: 502 },
   { name: 'offline', amplitude: .02, code: 'NETWORK_OFFLINE', offline: true, local: true },
 ]) test(`pipeline: ${scenario.name}; áudio e causa preservados no admin`, async () => {
@@ -79,6 +82,8 @@ for (const scenario of [
   let calls = 0, event;
   EV.ApiClient = { request: async args => { if (args.path === '/monitoring') { event = args.json; return { ok: true }; }
     calls++;
+    if (scenario.emptyText) return { ok: true, status: 200, data: { success: true, text: ' ' } };
+    if (scenario.upstreamOnly) return { ok: scenario.status === 200, status: scenario.status, data: { upstreamCode: scenario.code } };
     if (scenario.status) return { ok: false, status: scenario.status, data: scenario.upstream ? { code: 'BACKEND_502', upstreamCode: scenario.code } : scenario.code === 'TRANSCRIPTION_EMPTY' ? { code: scenario.code } : {} };
     return { ok: true, data: { success: true, text: 'Laudo.', pipelineVersion: 5, clinicalFilter: { mode: 'ai' } } };
   } };
@@ -91,8 +96,12 @@ for (const scenario of [
     assert.equal(result.processing.lastError.code, scenario.code);
     if (scenario.code === 'TRANSCRIPTION_EMPTY') {
       assert.equal(result.processing.autoRetryable, false);
-      await EV.RecordingProcessor.processRecording(row.id, { automatic: true });
+      assert.equal(result.processing.retryDecision, 'manual_action_required');
+      assert.match(result.processing.lastError.message, /Não foi possível reconhecer a fala/);
+      for (let retry = 0; retry < 4; retry++) await EV.RecordingProcessor.processRecording(row.id, { automatic: true });
+      await EV.RecordingProcessor.processRecording(row.id);
       assert.equal(calls, 1);
+      assert.equal(row.audio.blob, originalBlob);
     }
     if (scenario.upstream) assert.equal(result.audio.diagnostics.validationReason, 'AUDIO_LOW_ENERGY_SUSPECTED');
     if (scenario.code === 'BACKEND_502') assert.equal(result.processing.autoRetryable, true);
@@ -546,4 +555,18 @@ test('três revalidações reutilizam áudio, filtro, medidas, comandos e texto 
   assert.deepEqual(row.processing.checkpoints.filter(checkpoint => pipelineStages(checkpoint.stage)), pipelineCheckpoints);
   assert.equal(row.processing.identityRevalidations.length, 3);
   assert.equal(row.processing.identityResult.matchedBy.join(), 'studyId');
+});
+
+test('callback genérico preserva o domínio e a evidência da timeline da mesma tentativa', () => {
+  const store = createTranscriptionLogStore();
+  const { id, token } = store.begin({ doctor: { id: 'doctor' }, recordingId: 'same-audio', attemptCount: 1 });
+  const error = { code: 'BACKEND_502', technical: { httpStatus: 502, upstreamCode: 'TRANSCRIPTION_EMPTY' } };
+  store.checkpoint(id, 'transcription', 'failed', 'BACKEND_502');
+  store.fail(id, 'transcription', '', 10, error);
+  store.audioDigest(id, 'a'.repeat(64));
+  assert.equal(store.finish(id, token, { status: 'error', error: { code: 'BACKEND_502' } }), true);
+  const [row] = store.list();
+  assert.equal(row.error.code, 'TRANSCRIPTION_EMPTY');
+  assert.equal(row.attempts[0].checkpoints[0].code, 'TRANSCRIPTION_EMPTY');
+  assert.equal(row.attempts[0].sha256, 'a'.repeat(64));
 });

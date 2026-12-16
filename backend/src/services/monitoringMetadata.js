@@ -8,6 +8,24 @@ const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undef
 const identityFields = ['patientId', 'accessionNumber', 'studyInstanceUID', 'studyId', 'examId', 'procedureId'];
 const evidenceFields = value => Array.isArray(value) ? identityFields.filter(field => value.includes(field)) : undefined;
 const stages = new Set(['capture', 'storage', 'audio_storage', 'audio_validation', 'transcription', 'clinical_filter', 'measurements', 'commands', 'command-processing', 'insertion', 'eden-editor', 'eden_submission', 'context']);
+const traceList = input => Array.isArray(input) ? input.slice(0, 20).map(item => string(item, 200)).filter(Boolean) : [];
+const contextTrace = trace => trace && {
+  originalName: string(trace.originalName, 1000), normalizedName: string(trace.normalizedName, 1000), routeStudyId: reason(trace.routeStudyId),
+  status: reason(trace.status), mainSource: reason(trace.mainSource), candidate: reason(trace.candidate), decisionReason: reason(trace.decisionReason),
+  genericExamLabel: bool(trace.genericExamLabel), candidateContexts: traceList(trace.candidateContexts),
+  conflictingSources: traceList(trace.conflictingSources), matchedAliases: traceList(trace.matchedAliases), events: traceList(trace.events),
+  candidateSources: (Array.isArray(trace.candidateSources) ? trace.candidateSources : []).slice(0, 8).map(item => ({
+    source: reason(item?.source), candidates: traceList(item?.candidates),
+  })),
+  sources: (Array.isArray(trace.sources) ? trace.sources : []).slice(0, 7).map(item => ({
+    source: reason(item?.source), value: string(item?.value, 1000), normalizedValue: string(item?.normalizedValue, 1000),
+    candidate: reason(item?.candidate), candidates: traceList(item?.candidates), matchedAliases: traceList(item?.matchedAliases),
+    matchedRule: reason(item?.matchedRule), priority: count(item?.priority), generic: bool(item?.generic),
+  })),
+  clinicalEvidence: trace.clinicalEvidence && { candidate: reason(trace.clinicalEvidence.candidate),
+    candidates: traceList(trace.clinicalEvidence.candidates), signals: Object.fromEntries(['tireoide', 'escroto'].map(id =>
+      [id, traceList(trace.clinicalEvidence.signals?.[id])])) },
+};
 const examSnapshot = snapshot => snapshot && {
   examName: string(snapshot.examName, 1000),
   capturedAt: string(snapshot.capturedAt, 40),
@@ -48,7 +66,7 @@ export function sanitizeMonitoring(input = {}) {
         track: { enabled: bool(track.enabled), muted: bool(track.muted), readyState: ['live', 'ended'].includes(track.readyState) ? track.readyState : undefined, sampleRate: number(track.sampleRate), channelCount: number(track.channelCount) } } } : {}) },
     processing: { finalExamSnapshot: examSnapshot(processing.finalExamSnapshot), status: ['pending', 'failed', 'success', 'uploading', 'processing', 'transcribed', 'inserting'].includes(processing.status) ? processing.status : undefined,
       identityCurrent: examSnapshot(processing.identityCurrent), identityBeforeInsert: examSnapshot(processing.identityBeforeInsert),
-      identityResult: identityResult(processing.identityResult),
+      identityResult: identityResult(processing.identityResult), contextTrace: contextTrace(processing.contextTrace),
       identityPhase: reason(processing.identityPhase), identityValidationCount: count(processing.identityValidationCount),
       identityCaptureCount: count(processing.identityCaptureCount),
       identityRevalidations: (Array.isArray(processing.identityRevalidations) ? processing.identityRevalidations : []).slice(-10)
@@ -57,7 +75,7 @@ export function sanitizeMonitoring(input = {}) {
       identityEvents: (Array.isArray(processing.identityEvents) ? processing.identityEvents : []).slice(-30)
         .filter(event => /^EXAM_IDENTITY_[A-Z_]{1,50}$/.test(event?.code || ''))
         .map(event => ({ code: event.code, timestamp: string(event.timestamp, 40), ...identityResult(event) })),
-      attemptCount: number(processing.attemptCount), retryCount: number(processing.retryCount), retryDecision: string(processing.retryDecision, 50), retryReason: string(processing.retryReason, 100), lastAttemptAt: string(processing.lastAttemptAt, 40), autoRetryable: bool(processing.autoRetryable),
+      attemptCount: number(processing.attemptCount), retryCount: number(processing.retryCount), retryDecision: string(processing.retryDecision, 50), attemptTrigger: ['user', 'automatic'].includes(processing.attemptTrigger) ? processing.attemptTrigger : undefined, suggestedAction: reason(processing.suggestedAction), retryReason: string(processing.retryReason, 100), lastAttemptAt: string(processing.lastAttemptAt, 40), autoRetryable: bool(processing.autoRetryable),
       checkpoints: (Array.isArray(processing.checkpoints) ? processing.checkpoints : []).slice(-100).filter(c => stages.has(c?.stage)).map(c => ({ stage: c.stage, status: ['success', 'failed', 'unknown', 'skipped'].includes(c.status) ? c.status : 'unknown', timestamp: string(c.timestamp, 40), attempt: number(c.attempt), code: /^[A-Z_0-9]{1,100}$/.test(c.code || '') ? c.code : undefined })) },
     insertion: { success: bool(input.insertion?.success), skipped: bool(input.insertion?.skipped), insertedAt: string(input.insertion?.insertedAt, 40) },
   };

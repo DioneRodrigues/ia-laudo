@@ -237,7 +237,7 @@
   };
   const transcribe = async () => {
     if (!EV.Auth.canAccess()) { draw(); return; }
-    if (state !== 'ready' || !currentRecording) return;
+    if (state !== 'ready' || !currentRecording || currentRecording.errorCode === 'TRANSCRIPTION_EMPTY') return;
     const operation = epoch;
     state = 'transcribing'; progressStage = 'preparing'; error = ''; draw();
     try {
@@ -280,9 +280,11 @@
         currentRecording.status = 'success'; releaseAudio(); text = '';
         state = row.insertion?.skipped ? 'filtered' : EV.CONFIG.AUTO_SUBMIT ? 'sent' : 'success'; draw();
       } else {
-        currentRecording.errorCode = row.processing?.lastError?.code;
+        const lastError = row.processing?.lastError;
+        const effectiveError = lastError && EV.createProcessingError(lastError.stage, lastError);
+        currentRecording.errorCode = effectiveError?.code;
         currentRecording.verifyExam = EV.canRevalidateRecording(row);
-        fail(row.processing?.lastError?.message || 'Áudio salvo localmente. Aguardando conexão; consulte o histórico.', 'ready');
+        fail(effectiveError?.message || 'Áudio salvo localmente. Aguardando conexão; consulte o histórico.', 'ready');
       }
     } catch (failure) { if (operation === epoch) fail(failure.message, 'ready'); }
   };
@@ -379,7 +381,7 @@
     try { editor = EV.findEdenEditor(); } catch { ui?.attach(null); return; }
     if (!ui) {
       if (!document.body || document.getElementById('eden-voice-transcriber-root')) return;
-      ui = EV.createUI({ login: (login, password) => EV.Auth.login(login, password), validateSession: () => EV.Auth.validateSession(), logout: async () => { if (['recording', 'paused'].includes(state)) await stop(); await EV.Auth.logout(); }, start, pause: togglePause, resume: togglePause, stop: () => stop(), transcribe, reset, close: closePanel, history: showHistory, commands: showMedicalCommands }); draw(); void refreshPending();
+      ui = EV.createUI({ login: (login, password) => EV.Auth.login(login, password), validateSession: () => EV.Auth.validateSession(), logout: async () => { if (['recording', 'paused'].includes(state)) await stop(); await EV.Auth.logout(); }, start, pause: togglePause, resume: togglePause, stop: () => stop(), transcribe, reset, recordAgain: () => { reset(); return start(); }, close: closePanel, history: showHistory, commands: showMedicalCommands }); draw(); void refreshPending();
     }
     ui.attach(editor);
   };

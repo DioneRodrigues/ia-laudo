@@ -149,12 +149,14 @@
       const isBusy = busy();
       badge.dataset.status = row.status === 'success' ? 'success' : isBusy ? 'processing' : row.status;
       badge.textContent = row.status === 'success' ? 'Processado' : isBusy ? 'Processando…' : row.status === 'auth_required' ? 'Aguardando login' : EV.canRevalidateRecording(row) ? 'Aguardando validação de identidade' : row.status === 'failed' ? 'Falha no processamento' : 'Pendente';
-      note.textContent = row.processing?.lastError?.code === 'TRANSCRIPTION_EMPTY' ? 'Nenhuma fala reconhecida. Confira o microfone e faça uma nova gravação.'
+      const lastError = row.processing?.lastError;
+      const effectiveError = lastError && EV.createProcessingError(lastError.stage, lastError);
+      note.textContent = effectiveError?.code === 'TRANSCRIPTION_EMPTY' ? EV.getUserFriendlyError({ code: 'TRANSCRIPTION_EMPTY' }).message
         : row.processing?.autoAttempts >= EV.AUDIO_RETENTION.MAX_AUTO_RETRIES ? 'Áudio preservado. Limite automático atingido; reprocese quando desejar.'
           : 'Áudio salvo neste dispositivo.';
-      error.hidden = !row.processing?.lastError; error.textContent = row.processing?.lastError?.message || '';
+      error.hidden = !effectiveError; error.textContent = effectiveError?.code === 'TRANSCRIPTION_EMPTY' ? effectiveError.title : effectiveError?.message || '';
       warning.hidden = !!row.exam?.contextId; warning.textContent = 'Contexto: Não identificado. Comandos específicos desabilitados.';
-      retry.hidden = row.status === 'success' || row.processing?.lastError?.code === 'TRANSCRIPTION_EMPTY' || row.processing?.lastError?.code?.startsWith('AUDIO_'); retry.disabled = isBusy; remove.disabled = isBusy;
+      retry.hidden = row.status === 'success' || effectiveError?.code === 'TRANSCRIPTION_EMPTY' || effectiveError?.code?.startsWith('AUDIO_'); retry.disabled = isBusy; remove.disabled = isBusy;
       retry.setAttribute('aria-busy', String(isBusy)); setButton(retry, EV.canRevalidateRecording(row) ? (isBusy ? 'Verificando exame…' : 'Verificar exame novamente') : isBusy ? 'Reprocessando…' : row.status === 'auth_required' ? 'Processar gravação pendente' : 'Reprocessar', 'retry');
       original.replaceChildren(); appendHighlightedText(original, row.transcription?.originalText, row.commands);
       processed.textContent = row.transcription?.processedText || '';

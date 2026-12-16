@@ -36,7 +36,9 @@ test('resolução normaliza acentos, caixa e espaços, mas exige limites de pala
   assert.equal(resolveExamContext('Mamária').id, 'mama');
   assert.equal(resolveExamContext('  ULTRASSONOGRAFIA  da\nTireóide ').id, 'tireoide');
   for (const name of ['paratireoide', 'mamadeira', 'US ABD SUP X', '', null, {}, 123]) assert.equal(resolveExamContext(name).id, null);
-  assert.deepEqual(resolveExamContext('Ultrassonografia de Abdome Total'), {
+  const { trace, ambiguous, structuredConflict, source, ...context } = resolveExamContext('Ultrassonografia de Abdome Total');
+  assert.equal(trace.status, 'RESOLVED');
+  assert.deepEqual(context, {
     id: 'abdome', label: 'Abdome', matchedAlias: 'ultrassonografia de abdome total', originalName: 'Ultrassonografia de Abdome Total',
   });
 });
@@ -54,7 +56,9 @@ test('Second Look é mamário pelo catálogo, independentemente do ditado', () =
   }
   assert.equal(resolveExamContext('Second Looking').id, null);
   assert.equal(resolveExamContext('Second Look ou Tireoide').id, null);
-  assert.deepEqual(resolveExamMetadata(' SECOND  LOOK '), {
+  const { contextTrace, ...metadata } = resolveExamMetadata(' SECOND  LOOK ');
+  assert.equal(contextTrace.mainSource, 'examName');
+  assert.deepEqual(metadata, {
     name: ' SECOND  LOOK ', normalizedName: 'second look', contextId: 'mama', contextLabel: 'Mama',
     matchedAlias: 'second look', source: 'exam_alias', resolution: 'automatic',
   });
@@ -110,13 +114,13 @@ test('múltiplos comandos incluindo BI-RADS em catálogo de teste, sem cascata',
   assert.equal(details.count, 2);
 });
 
-test('procedimento tireoide ou escroto permanece ambíguo sem evidência específica', () => {
+test('procedimento tireoide ou escroto fica indisponível sem evidência específica', () => {
   const name = 'Tireoide ou escroto com Doppler';
-  assert.ok(resolveExamContext(name).ambiguous);
+  assert.equal(resolveExamContext(name).trace.status, 'UNAVAILABLE');
   assert.equal(resolveExamContext(name, {}, 'Lobo direito.').id, null);
   assert.equal(resolveExamContext(name, {}, 'Lobo direito. Istmo. Chammas 2. TI-RADS 3.').id, 'tireoide');
   assert.equal(resolveExamContext(name, { bodyPart: 'BREAST' }, 'Istmo. Chammas 2.').id, 'mama');
-  assert.equal(resolveExamContext(name, { bodyPart: 'SCROTUM' }, 'Istmo. Chammas 2.').id, 'escroto');
+  assert.equal(resolveExamContext(name, { bodyPart: 'SCROTUM' }, 'Istmo. Chammas 2.').trace.status, 'UNSUPPORTED');
 });
 
 test('um novo alias de catálogo é resolvido pelo fluxo normal', (t) => {
@@ -131,4 +135,21 @@ test('um novo alias de catálogo é resolvido pelo fluxo normal', (t) => {
   const result = resolveExamContext(examName);
   assert.equal(result.id, 'mama');
   assert.equal(result.matchedAlias, alias);
+});
+
+test('trace diferencia rótulo genérico, evidência específica e fontes conflitantes', () => {
+  const name = 'Tireoide ou escroto com Doppler';
+  const clinical = 'Lobo direito. Lobo esquerdo. Istmo. Ecotextura do tireoide. Tireoide volume normal. Tireoidite crônica. Doppler.';
+  const fallback = resolveExamContext(name, {}, clinical);
+  assert.equal(fallback.id, 'tireoide');
+  assert.equal(fallback.trace.mainSource, 'clinicalEvidence');
+  assert.deepEqual(fallback.trace.sources.at(-1).candidates, ['tireoide', 'escroto']);
+  assert.deepEqual(fallback.trace.sources.at(-1).matchedAliases, ['tireoide', 'escroto']);
+  assert.equal(resolveExamContext(name, { studyDescription: 'Tireoide com Doppler' }).trace.mainSource, 'studyDescription');
+  assert.equal(resolveExamContext(name, { studyDescription: 'Ultrassonografia escrotal com Doppler' }, clinical).trace.status, 'UNSUPPORTED');
+  assert.equal(resolveExamContext(name, {}, 'Testículo direito. Testículo esquerdo. Epidídimo. Hidrocele.').trace.status, 'UNSUPPORTED');
+  assert.equal(resolveExamContext(name, { examCode: 'Tireoide', studyDescription: name }).id, 'tireoide');
+  const conflict = resolveExamContext(name, { examCode: 'Tireoide', studyDescription: 'Escrotal' }, clinical);
+  assert.equal(conflict.trace.status, 'AMBIGUOUS');
+  assert.deepEqual(conflict.trace.conflictingSources, ['examCode', 'studyDescription']);
 });

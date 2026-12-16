@@ -33,7 +33,7 @@ test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros',
   for (const expected of ['IA (ai)', 'INCLUÍDO', 'IGNORADO', 'Rim direito.', 'Vamos lá.', 'siliconeoma', 'Substituição de teste', '118,7', 'contexto, unidade ou dimensões não elegíveis', 'Comandos do sistema', 'Calcular volume', 'Expressão detectada: "Calcular o volume"', 'Ação: calculate_volume', 'Executado: Sim', 'Longitudinal: 11', 'Ântero-posterior: 4,3', 'Transversal: 4,8', 'BACKEND_502', '502']) assert.ok(text.includes(expected), expected);
   assert.equal(await panel.getByText('Texto final preparado', { exact: true }).count(), 1);
   assert.equal(await panel.getByText('Texto final inserido no Eden', { exact: true }).count(), 0);
-  logs[0].insertion = { success: true };
+  logs[0].insertion = { success: true, insertedAt: new Date().toISOString() };
   await page.reload();
   await page.getByRole('button', { name: 'Detalhes' }).click();
   await panel.getByText('Texto final inserido no Eden', { exact: true }).waitFor();

@@ -176,7 +176,7 @@
       } : null;
     }).filter(Boolean);
     if (matches.length > 1 || matches.length && /\bou\b/u.test(name.replace(/\bcom ou sem\b/gu, ""))) {
-      return { ...unknown, ambiguous: true, candidates: matches.map((match) => match.id) };
+      return { ...unknown, ambiguous: true, generic: /\bou\b/u.test(name.replace(/\bcom ou sem\b/gu, "")), matches, candidates: matches.map((match) => match.id) };
     }
     return matches[0] || unknown;
   }
@@ -186,20 +186,105 @@
     const breast = /\bbi[ -]?rads\b/u.test(value) && /\b(?:mama[s]?|mamaria[s]?|retroareolar)\b/u.test(value);
     return thyroid2 === breast ? null : thyroid2 ? "tireoide" : "mama";
   }
-  function resolveExamContext(examName, structured, dictation) {
-    const label = resolveLabel(examName);
-    const codes = ["procedureCode", "examCode", "bodyPart", "protocol", "studyDescription", "modality"];
-    const resolved = codes.map((key) => resolveLabel(structured?.[key])).filter((item) => item.id);
-    const ids = new Set(resolved.map((item) => item.id));
-    if (ids.size > 1) return { ...label, id: null, label: null, matchedAlias: null, ambiguous: true, structuredConflict: true };
-    if (ids.size === 1) return { ...resolved[0], originalName: label.originalName, source: "structured" };
-    if (label.ambiguous) {
-      const inferred = resolveDictatedExam(dictation);
-      if (inferred && label.candidates.includes(inferred)) {
-        return { ...resolveLabel(inferred), originalName: label.originalName, source: "dictation" };
+  var structuredSources = ["procedureCode", "examCode", "bodyPart", "protocol", "modality", "studyDescription"];
+  function clinicalEvidence(dictation) {
+    const text = normalize(typeof dictation === "string" ? dictation : "");
+    const patterns = {
+      tireoide: {
+        lobos: /\blobo (?:direito|esquerdo)\b/u,
+        istmo: /\bistmo\b/u,
+        tireoide: /\btireoide\b/u,
+        tireoidite: /\btireoidite\b/u,
+        classificacao: /\b(?:ti[ -]?rads|chammas)\b/u
+      },
+      escroto: {
+        testiculo: /\btesticul[oa]s?\b/u,
+        epididimo: /\bepididimo\b/u,
+        hidrocele: /\bhidrocele\b/u,
+        varicocele: /\bvaricocele\b/u,
+        cordao: /\bcordao espermatico\b/u
       }
+    };
+    const signals = Object.fromEntries(Object.entries(patterns).map(([id, rules]) => [id, Object.keys(rules).filter((key) => rules[key].test(text))]));
+    const classified = resolveDictatedExam(dictation);
+    const candidates = [.../* @__PURE__ */ new Set([...Object.keys(signals).filter((id) => signals[id].length >= 2 && (id !== "tireoide" || signals[id].some((signal) => ["tireoide", "tireoidite", "classificacao"].includes(signal)))), ...classified ? [classified] : []])];
+    const rival = candidates.length === 1 && Object.entries(signals).some(([id, hits]) => id !== candidates[0] && hits.length);
+    return { candidate: candidates.length === 1 && !rival ? candidates[0] : null, candidates, signals };
+  }
+  function resolveExamContext(examName, structured, dictation, { routeStudyId } = {}) {
+    const label = resolveLabel(examName);
+    const sources = [...structuredSources, "examName"].map((source, index) => {
+      const raw = source === "examName" ? examName : structured?.[source];
+      const value = typeof raw === "string" ? raw.slice(0, 1e3) : "";
+      const result = source === "examName" ? label : resolveLabel(value);
+      const matches = result.matches || (result.id ? [result] : []);
+      return {
+        source,
+        value,
+        normalizedValue: normalizeLabel(value),
+        candidate: result.id,
+        candidates: matches.map((item) => item.id),
+        matchedAliases: matches.map((item) => item.matchedAlias),
+        matchedRule: result.generic ? "alternative_label" : matches.length ? "catalog_alias" : null,
+        priority: index + 1,
+        generic: Boolean(result.generic),
+        result
+      };
+    });
+    const clinical = clinicalEvidence(dictation);
+    const strong = sources.slice(0, -1).filter((entry) => entry.candidate);
+    const conflict = new Set(strong.map((entry) => entry.candidate)).size > 1;
+    const intrinsicAmbiguity = sources.some((entry) => entry.result.ambiguous && !entry.generic);
+    let selected = conflict ? null : strong[0];
+    let decisionReason = conflict ? "CONFLICTING_STRUCTURED_SOURCES" : selected ? "SPECIFIC_STRUCTURED_SOURCE" : "INSUFFICIENT_EVIDENCE";
+    if (!selected && !conflict && !intrinsicAmbiguity) {
+      if (label.id) {
+        selected = sources.at(-1);
+        decisionReason = "SPECIFIC_EXAM_LABEL";
+      } else if (label.generic && label.candidates.includes(clinical.candidate)) {
+        selected = { source: "clinicalEvidence", result: resolveLabel(clinical.candidate) };
+        decisionReason = "CONSISTENT_CLINICAL_EVIDENCE";
+      } else if (label.generic) decisionReason = "GENERIC_LABEL_WITHOUT_SPECIFIC_EVIDENCE";
     }
-    return label;
+    const ambiguous = conflict || !selected && intrinsicAmbiguity;
+    if (ambiguous && !conflict) decisionReason = "MULTIPLE_CONTEXTS_IN_SPECIFIC_LABEL";
+    const unsupported = selected?.result.id === "escroto";
+    const status = ambiguous ? "AMBIGUOUS" : unsupported ? "UNSUPPORTED" : selected ? "RESOLVED" : "UNAVAILABLE";
+    const { originalName } = label;
+    const candidateSources = sources.filter((entry) => entry.candidates.length).map(({ source, candidates }) => ({ source, candidates }));
+    if (clinical.candidates.length) candidateSources.push({ source: "clinicalEvidence", candidates: clinical.candidates });
+    const trace = {
+      originalName: originalName.slice(0, 1e3),
+      normalizedName: normalizeLabel(originalName).slice(0, 1e3),
+      ...typeof routeStudyId === "string" ? { routeStudyId: routeStudyId.slice(0, 200) } : {},
+      sources: sources.map(({ result, ...entry }) => entry),
+      clinicalEvidence: clinical,
+      mainSource: selected?.source,
+      status,
+      candidate: selected?.result.id,
+      decisionReason,
+      genericExamLabel: Boolean(label.generic),
+      candidateContexts: [...new Set(candidateSources.flatMap((entry) => entry.candidates))],
+      candidateSources,
+      conflictingSources: (conflict ? strong : ambiguous ? sources.filter((entry) => entry.result.ambiguous && !entry.generic) : []).map((entry) => entry.source),
+      matchedAliases: [...new Set(sources.flatMap((entry) => entry.matchedAliases))],
+      events: [
+        "EXAM_CONTEXT_RESOLUTION_STARTED",
+        ...candidateSources.length ? ["EXAM_CONTEXT_CANDIDATE"] : [],
+        ...sources.some((entry) => entry.generic) ? ["EXAM_CONTEXT_GENERIC_LABEL"] : [],
+        `EXAM_CONTEXT_${status}`
+      ]
+    };
+    return {
+      id: unsupported ? null : selected?.result.id ?? null,
+      label: unsupported ? null : selected?.result.label ?? null,
+      matchedAlias: selected?.result.matchedAlias ?? null,
+      originalName,
+      ambiguous,
+      structuredConflict: conflict,
+      trace,
+      source: selected?.source === "clinicalEvidence" ? "dictation" : selected?.source === "examName" ? void 0 : selected ? "structured" : void 0
+    };
   }
   function resolveExamMetadata(examName, context = resolveExamContext(examName)) {
     return {
@@ -209,7 +294,8 @@
       contextLabel: context.label,
       matchedAlias: context.matchedAlias,
       source: context.source || (context.id ? "exam_alias" : null),
-      resolution: context.id ? "automatic" : "unresolved"
+      resolution: context.id ? "automatic" : "unresolved",
+      contextTrace: context.trace
     };
   }
 

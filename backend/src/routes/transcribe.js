@@ -1,4 +1,4 @@
-import { audioError, AUDIO_FORMATS } from '../services/audioStorageService.js';
+import { audioError, AUDIO_FORMATS, hashFile } from '../services/audioStorageService.js';
 import { recordingId as validateRecordingId, publicRecording } from '../services/audioRecordingService.js';
 import { createProcessingError, sanitizeMonitoring } from '../services/monitoringMetadata.js';
 import { prepareClinicalDictationWithAI } from '../services/aiClinicalPipeline.js';
@@ -33,6 +33,7 @@ export function getTranscriptionFailureDiagnostics(error) {
   return Object.fromEntries(Object.entries({
     errorName: safeDiagnostic(error?.name),
     errorCode: safeDiagnostic(error?.code),
+    upstreamCode: safeDiagnostic(error?.upstreamCode ?? error?.error?.code),
     causeCode: safeDiagnostic(error?.cause?.code),
     upstreamStatus: Number.isInteger(error?.status) ? error.status : undefined,
     upstreamType: safeDiagnostic(error?.type),
@@ -69,7 +70,7 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
   const processAudio = async (request, reply) => {
     const archive = request.routeOptions.url.endsWith('/recordings/archive');
     if (archive && !recordings.enabled) return reply.code(404).send({ success: false, code: 'AUDIO_STORAGE_DISABLED' });
-    let directory, filePath, size = 0, text, originalText, failure;
+    let directory, filePath, size = 0, text, originalText, failure, effectiveDomainCode;
     let suppliedRecordingId, originalFilename, storedAudio, processingClaimed = false;
     let patientContext = null, audioDurationSeconds = 0, recordingStartedAt = null, recordingFinishedAt = null;
     let logId = null, completionToken = null;
@@ -120,11 +121,12 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
         if (monitoring?.recordingId && validateRecordingId(monitoring.recordingId) !== suppliedRecordingId) audioError('RECORDING_ID_INVALID',400);
       }
       const structured = patientContext?.examClinical;
+      const traceOptions = { routeStudyId: monitoring?.examSnapshot?.routeStudyId };
       if (archive && (!request.user?.id || monitoring?.audio?.diagnostics?.valid !== false
         || !['AUDIO_SILENT', 'AUDIO_TOO_SHORT', 'AUDIO_TRACK_MUTED', 'AUDIO_MUTED', 'AUDIO_TRACK_ENDED'].includes(monitoring?.audio?.diagnostics?.code))) {
         throw httpError(400, 'Arquivamento requer diagnóstico local de áudio inválido.');
       }
-      exam = resolveExamMetadata(patientContext?.examName, resolveExamContext(patientContext?.examName, structured));
+      exam = resolveExamMetadata(patientContext?.examName, resolveExamContext(patientContext?.examName, structured, undefined, traceOptions));
       transcriptionStartedAt = performance.now();
       ({ id: logId, token: completionToken } = logStore.begin({
         recordingId: suppliedRecordingId ?? monitoring?.recordingId, attemptCount: monitoring?.processing?.attemptCount,
@@ -159,7 +161,7 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
       logStore.checkpoint(logId, 'transcription');
       originalText = text;
       const personalCommands = processingContext.medicalCommands;
-      const resolvedExam = resolveExamContext(patientContext?.examName, structured, originalText);
+      const resolvedExam = resolveExamContext(patientContext?.examName, structured, originalText, traceOptions);
       exam = resolveExamMetadata(patientContext?.examName, resolvedExam);
       examResolutionSource = resolvedExam.source || examResolutionSource;
       logStore.setExamContext(logId, exam);
@@ -193,11 +195,12 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
       if (transcriptionStartedAt !== null) transcriptionDurationMs = performance.now() - transcriptionStartedAt;
       app.log.error({ event: 'transcription_upstream_failed', ...getTranscriptionFailureDiagnostics(error) },
         'Falha na transcrição (detalhes sensíveis omitidos)');
-      if (error.code === 'FST_REQ_FILE_TOO_LARGE') failure = Object.assign(httpError(413, 'O áudio excedeu o limite permitido.'), recordings.enabled ? { code: 'AUDIO_FILE_TOO_LARGE' } : {});
+      effectiveDomainCode = globalThis.EdenVoice.resolveProcessingCode({ codes: [error.code, error.error?.code],
+        upstream: [error.upstreamCode, error.technical?.upstreamCode, error.cause?.code] });
+      if (effectiveDomainCode === 'TRANSCRIPTION_EMPTY') failure = Object.assign(httpError(502, 'Nenhuma fala foi reconhecida.'), { code: effectiveDomainCode });
+      else if (error.code === 'FST_REQ_FILE_TOO_LARGE') failure = Object.assign(httpError(413, 'O áudio excedeu o limite permitido.'), recordings.enabled ? { code: 'AUDIO_FILE_TOO_LARGE' } : {});
       else if (['FST_FILES_LIMIT', 'FST_FIELDS_LIMIT', 'FST_PARTS_LIMIT', 'FST_INVALID_MULTIPART_CONTENT_TYPE'].includes(error.code)) failure = httpError(400, 'Envie somente um arquivo no campo audio.');
       else if (error.name === 'APIConnectionTimeoutError' || error.name === 'AbortError') failure = Object.assign(httpError(504, 'Tempo limite excedido ou requisição cancelada.'), { code: 'TRANSCRIPTION_TIMEOUT' });
-      else if (([error.code, error.error?.code, error.upstreamCode, error.cause?.code]
-        .find(code => globalThis.EdenVoice.isKnownProcessingCode(code) && !/^(BACKEND|HTTP)_/.test(code))) === 'TRANSCRIPTION_EMPTY') failure = Object.assign(httpError(502, 'Nenhuma fala foi reconhecida.'), { code: 'TRANSCRIPTION_EMPTY' });
       else if (error.statusCode && error.statusCode < 600) failure = error;
       else if (stage === 'audio_storage') failure = Object.assign(httpError(503, 'Falha ao preservar áudio no servidor.'), { code: 'AUDIO_STORAGE_WRITE_FAILED' });
       else if (Number.isInteger(error.status) && error.status >= 400 && error.status < 600) {
@@ -205,6 +208,10 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
       }
       else failure = httpError(502, 'Não foi possível transcrever. Verifique a chave, o modelo e a disponibilidade do serviço no backend.');
     } finally {
+      if (filePath && logId) {
+        const sha256 = storedAudio?.sha256 || await hashFile(filePath).catch(() => undefined);
+        if (sha256) logStore.audioDigest?.(logId, sha256);
+      }
       request.raw.off('aborted', abort);
       reply.raw.off('close', abort);
       if (directory) {
@@ -223,7 +230,8 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
       } catch { failure ||= Object.assign(httpError(503, 'Falha ao atualizar estado do áudio preservado.'), { code: 'AUDIO_STORAGE_UNAVAILABLE' }); }
     }
     const serverAudio = storedAudio ? publicRecording(storedAudio) : undefined;
-    const errorDetail = failure ? createProcessingError(stage, { code: failure.code || (stage === 'clinical_filter' ? 'CLINICAL_FILTER_ERROR' : [502,503,504].includes(failure.statusCode) ? `BACKEND_${failure.statusCode}` : 'PROCESS_FAILED'), technical: { httpStatus: failure.statusCode, upstreamStatus: failureDiagnostics.upstreamStatus, upstreamCode: failureDiagnostics.errorCode, requestId: failureDiagnostics.upstreamRequestId } }) : null;
+    const errorDetail = failure ? createProcessingError(stage, { code: effectiveDomainCode || failure.code || (stage === 'clinical_filter' ? 'CLINICAL_FILTER_ERROR' : [502,503,504].includes(failure.statusCode) ? `BACKEND_${failure.statusCode}` : 'PROCESS_FAILED'), technical: { httpStatus: failure.statusCode, upstreamStatus: failureDiagnostics.upstreamStatus, upstreamCode: failureDiagnostics.upstreamCode || failureDiagnostics.errorCode, originalErrorCode: failureDiagnostics.errorCode, requestId: failureDiagnostics.upstreamRequestId } }) : null;
+    if (errorDetail?.code === 'TRANSCRIPTION_EMPTY' && logId) logStore.processingDecision?.(logId, { retryDecision: 'manual_action_required', retryReason: errorDetail.code, suggestedAction: 'record_again', autoRetryable: false });
     if (failure && logId) logStore.checkpoint(logId, stage, 'failed', errorDetail.code);
     if (failure && logId) logStore.fail(logId, stage, failure.message, transcriptionDurationMs, errorDetail);
     const statusCode = failure?.statusCode || 200;
@@ -234,7 +242,7 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
       } catch { app.log.warn({ event: 'audio_attempt_audit_failed', logId }); }
     }
     app.log.info({ event: 'transcription', logId, durationMs: Math.round(performance.now() - started), bytes: size, success: !failure, statusCode });
-    return reply.code(statusCode).send(failure ? { success: false, serverAudio, error: failure.message, code: errorDetail.code, errorDetail, logId, completionToken } : {
+    return reply.code(statusCode).send(failure ? { success: false, serverAudio, error: failure.message, code: errorDetail.code, upstreamCode: errorDetail.technical.upstreamCode, errorDetail, logId, completionToken } : {
       success: true, serverAudio, ...clinical, originalText, text, commandProcessing, medicalCommandCount, medicalCommands, exam, examResolution: { source: examResolutionSource }, logId, completionToken,
     });
   };
