@@ -54,7 +54,12 @@ function resolveMeasurementStructure(value, previous, matches) {
     // A finding nested in an organ needs its own measurement cue.
     const finding = matches.at(-1);
     if (matches.length === 2 && finding.finding && !matches[0].finding && dimensionsCue.test(value.slice(finding.end))) {
-      return { ...finding, anatomy: matches[0].anatomy, start: 0 };
+      const anatomy = matches[0].anatomy;
+      if (anatomy === 'axilas' && finding.structure === 'linfonodo') {
+        const axillaryNode = MEASUREMENT_STRUCTURES.find(item => item.structure === 'linfonodo_axilar');
+        return { ...axillaryNode, start: 0, end: finding.end };
+      }
+      return { ...finding, anatomy, start: 0 };
     }
     return null;
   }
@@ -107,7 +112,7 @@ export function collectStructuredMeasurements(segments, { examContext } = {}, ev
       const linear = item?.linear || values.length === 1;
       const unit = units.size === 1 ? [...units][0] : !units.size && item && values.length > 1 && !item.linear ? 'cm' : null;
       entries.push({ structure, structureFamily: item?.family, laterality: item?.laterality, measurementAnatomy: item?.anatomy,
-        singleton: Boolean(item && !item.finding && item.structure !== 'rim'), volumeApplicable: item?.linear ? false : undefined,
+        singleton: Boolean(item && !item.finding && item.structure !== 'rim'), volumeApplicable: item?.linear || item?.nonVolumetric ? false : undefined,
         type: !values.length ? 'volume' : linear ? 'linear' : `dimensions${values.length}d`,
         values, ...(linear && values.length ? { value: values[0] } : {}), unit, axes, providedVolume, providedVolumeUnit,
         ambiguous: units.size > 1 || (values.length === 3 && trailing), suspiciousValue: reviewUnitless(values, units, item?.anatomy),

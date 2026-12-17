@@ -14,6 +14,10 @@ const liverLobes = paired('lobo_figado', 'abdome', 'lobo_direito_figado', 'lobo_
 
 export const MEASUREMENT_STRUCTURES = [
   ...thyroid, ...kidney, ...ovary, ...liverLobes,
+  structure('axila_direita', /\baxila direita\b/u, 'axila', 'axilas', { laterality: 'direito', nonVolumetric: true }),
+  structure('axila_esquerda', /\baxila esquerda\b/u, 'axila', 'axilas', { laterality: 'esquerdo', nonVolumetric: true }),
+  structure('linfonodo_axilar', /\blinfonodos? (?:axilar(?:es)?|da axila(?: direita| esquerda)?)\b/u,
+    'linfonodo', 'axilas', { finding: true, nonVolumetric: true }),
   structure('rim', /\brim\b/u, 'rim', 'abdome'),
   structure('istmo_tireoide', /\bistmo(?: da tireoide)?\b/u, 'istmo', 'tireoide'),
   structure('istmo_uterino', /\bistmo (?:uterino|do utero)\b/u, 'istmo_uterino', 'transvaginal'),

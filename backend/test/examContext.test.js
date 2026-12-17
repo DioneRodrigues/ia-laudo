@@ -153,3 +153,55 @@ test('trace diferencia rótulo genérico, evidência específica e fontes confli
   assert.equal(conflict.trace.status, 'AMBIGUOUS');
   assert.deepEqual(conflict.trace.conflictingSources, ['examCode', 'studyDescription']);
 });
+
+const superficial = 'Estruturas superficiais (axilas musculo ou tendao)';
+const axillaryDictation = 'Axila direita, medindo 1,7 por 0,7. Todos os linfonodos da direita estão com aspecto normal. A axila esquerda, 1,7 por 0,7. Exame da axila normal.';
+
+test('PACS genérico exige evidência axilar e respeita fontes específicas', () => {
+  const exam = resolveExamContext(superficial, {}, axillaryDictation);
+  assert.equal(exam.id, 'axilas');
+  assert.equal(exam.source, 'dictation');
+  assert.equal(exam.trace.genericExamLabel, true);
+  assert.equal(exam.trace.normalizedName, 'estruturas superficiais axilas musculo ou tendao');
+  assert.deepEqual(exam.trace.candidateContexts, ['axilas']);
+  assert.ok(exam.trace.clinicalEvidence.signals.axilas.includes('axila direita'));
+  assert.ok(exam.trace.clinicalEvidence.signals.axilas.includes('axila esquerda'));
+  assert.equal(resolveExamContext(superficial).id, null);
+  assert.equal(resolveExamContext(superficial, {}, 'Tendão supraespinal com espessura aumentada.').id, null);
+  assert.equal(resolveExamContext('Mamaria', {}, 'Mamas normais, axilas sem linfonodomegalias.').id, 'mama');
+  assert.equal(resolveExamContext(superficial, { studyDescription: 'Ultrassonografia de axilas' }).trace.mainSource, 'studyDescription');
+  assert.equal(resolveExamContext(superficial, { studyDescription: 'Ultrassonografia de tendão' }, 'Axila direita.').trace.status, 'UNSUPPORTED');
+});
+
+test('medidas de axila e linfonodo axilar preservam dimensões sem volume', () => {
+  const resolvedExam = resolveExamContext(superficial, {}, axillaryDictation);
+  const result = prepareClinicalDictation(axillaryDictation, { resolvedExam }, silent);
+  assert.deepEqual(result.measurements.map(m => [m.structure, m.values, m.volumeApplicable, m.volume]), [
+    ['axila_direita', [1.7, 0.7], false, undefined], ['axila_esquerda', [1.7, 0.7], false, undefined],
+  ]);
+  const node = prepareClinicalDictation('Linfonodo axilar medindo 1,7 por 0,7 por 0,5.', { resolvedExam }, silent).measurements[0];
+  assert.equal(node.structure, 'linfonodo_axilar');
+  assert.equal(node.volume, undefined);
+  assert.equal(node.volumeApplicable, false);
+});
+
+test('catálogo axilar usa somente comandos ativos do proprietário e do contexto', async () => {
+  const { createMedicalCommandService } = await import('../src/services/medicalCommandService.js');
+  const mauro = 'c26b6144-3289-40af-b112-7f54ab48e4ab', outro = 'c26b6144-3289-40af-b112-7f54ab48e4ac';
+  const make = (id, doctorUserId, examContextId, active = true) => ({
+    id, doctorUserId, examContextId, active, aliases: [{ alias: 'linfonodos normais' }], replacement: id,
+  });
+  const rows = [make('Frase de axilas', mauro, 'axilas'), make('Frase de mama', mauro, 'mama'),
+    make('Frase inativa', mauro, 'axilas', false)];
+  const service = createMedicalCommandService({
+    user: { findUnique: async () => ({ role: 'DOCTOR', active: true }) },
+    medicalCommand: { findMany: async ({ where }) => rows.filter(row => row.doctorUserId === where.doctorUserId && row.active === where.active) },
+  });
+  const resolvedExam = resolveExamContext(superficial, {}, axillaryDictation);
+  const run = async id => {
+    const commands = await service.list(id);
+    return createMedicalCommandProcessor(commands)('Linfonodos normais', {}, silent, { resolvedExam });
+  };
+  assert.equal(await run(mauro), 'Frase de axilas');
+  assert.equal(await run(outro), 'Linfonodos normais');
+});

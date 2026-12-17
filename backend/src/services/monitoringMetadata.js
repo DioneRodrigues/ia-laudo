@@ -23,7 +23,7 @@ const contextTrace = trace => trace && {
     matchedRule: reason(item?.matchedRule), priority: count(item?.priority), generic: bool(item?.generic),
   })),
   clinicalEvidence: trace.clinicalEvidence && { candidate: reason(trace.clinicalEvidence.candidate),
-    candidates: traceList(trace.clinicalEvidence.candidates), signals: Object.fromEntries(['tireoide', 'escroto'].map(id =>
+    candidates: traceList(trace.clinicalEvidence.candidates), signals: Object.fromEntries(['tireoide', 'escroto', 'axilas'].map(id =>
       [id, traceList(trace.clinicalEvidence.signals?.[id])])) },
 };
 const examSnapshot = snapshot => snapshot && {

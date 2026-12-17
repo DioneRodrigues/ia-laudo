@@ -37,6 +37,11 @@ export const EXAM_CATALOG = [
     ],
   },
   {
+    id: "axilas",
+    label: "Axilas",
+    aliases: ["axilas", "axila", "axilar", "ultrassonografia de axilas", "ultrassom de axilas", "ecografia de axilas"],
+  },
+  {
     id: "tireoide",
     label: "Tireoide",
     aliases: [
@@ -156,7 +161,7 @@ const normalize = (value) =>
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const normalizeLabel = (value) => normalize(value.replace(/\p{Pd}+/gu, " "));
+const normalizeLabel = (value) => normalize(value.replace(/[\p{Pd}()]+/gu, " "));
 const anatomy = { thyroid: 'tireoide', breast: 'mama', abdomen: 'abdome', scrotum: 'escroto' };
 const catalogs = [...EXAM_CATALOG, { id: 'escroto', label: 'Escroto', aliases: ['escroto', 'escrotal'] }];
 
@@ -171,6 +176,13 @@ function resolveLabel(examName) {
 
   const name = normalizeLabel(originalName);
   if (!name) return unknown;
+  if (/^estruturas superficiais axilas musculo ou tendao$/u.test(name)) {
+    return { ...unknown, generic: true, candidates: ['axilas'],
+      matches: [{ id: 'axilas', matchedAlias: 'axilas' }] };
+  }
+  if (/^(?:ultrassonografia|ultrassom|ecografia) (?:d[eo] )?(?:tendao|musculo)\b/u.test(name)) {
+    return { ...unknown, id: 'unsupported', label: null, matchedAlias: null };
+  }
 
   const matchName = Object.hasOwn(anatomy, name) ? anatomy[name] : name;
   const matches = catalogs.map((exam) => {
@@ -216,15 +228,21 @@ function clinicalEvidence(dictation) {
   const patterns = {
     tireoide: { lobos: /\blobo (?:direito|esquerdo)\b/u, istmo: /\bistmo\b/u, tireoide: /\btireoide\b/u,
       tireoidite: /\btireoidite\b/u, classificacao: /\b(?:ti[ -]?rads|chammas)\b/u },
+    axilas: { 'axila direita': /\baxila direita\b/u, 'axila esquerda': /\baxila esquerda\b/u,
+      axilas: /\baxilas\b/u, 'linfonodos axilares': /\blinfonodos? (?:axilar(?:es)?|da axila)\b/u,
+      'cadeia ou região axilar': /\b(?:cadeia|regiao) axilar\b/u },
     escroto: { testiculo: /\btesticul[oa]s?\b/u, epididimo: /\bepididimo\b/u, hidrocele: /\bhidrocele\b/u,
       varicocele: /\bvaricocele\b/u, cordao: /\bcordao espermatico\b/u },
   };
   const signals = Object.fromEntries(Object.entries(patterns).map(([id, rules]) =>
     [id, Object.keys(rules).filter(key => rules[key].test(text))]));
   const classified = resolveDictatedExam(dictation);
-  const candidates = [...new Set([...Object.keys(signals).filter(id => signals[id].length >= 2 && (id !== 'tireoide' || signals[id].some(signal => ['tireoide', 'tireoidite', 'classificacao'].includes(signal)))), ...(classified ? [classified] : [])])];
+  const rivalAxillary = /\b(?:tendao|tendinea|supraespinal|manguito rotador|musculo)\b/u.test(text);
+  const candidates = [...new Set([...Object.keys(signals).filter(id => id === 'axilas'
+    ? !rivalAxillary && (signals[id].length >= 2 || signals[id].includes('linfonodos axilares'))
+    : signals[id].length >= 2 && (id !== 'tireoide' || signals[id].some(signal => ['tireoide', 'tireoidite', 'classificacao'].includes(signal)))), ...(classified ? [classified] : [])])];
   // Even a single anatomical signal on the other side prevents fallback.
-  const rival = candidates.length === 1 && Object.entries(signals).some(([id, hits]) => id !== candidates[0] && hits.length);
+  const rival = candidates.length === 1 && Object.entries(signals).some(([id, hits]) => id !== candidates[0] && id !== 'axilas' && hits.length);
   return { candidate: candidates.length === 1 && !rival ? candidates[0] : null, candidates, signals };
 }
 
@@ -257,7 +275,7 @@ export function resolveExamContext(examName, structured, dictation, { routeStudy
   }
   const ambiguous = conflict || (!selected && intrinsicAmbiguity);
   if (ambiguous && !conflict) decisionReason = 'MULTIPLE_CONTEXTS_IN_SPECIFIC_LABEL';
-  const unsupported = selected?.result.id === 'escroto';
+  const unsupported = ['escroto', 'unsupported'].includes(selected?.result.id);
   const status = ambiguous ? 'AMBIGUOUS' : unsupported ? 'UNSUPPORTED' : selected ? 'RESOLVED' : 'UNAVAILABLE';
   const { originalName } = label;
   const candidateSources = sources.filter(entry => entry.candidates.length).map(({ source, candidates }) => ({ source, candidates }));
@@ -269,7 +287,7 @@ export function resolveExamContext(examName, structured, dictation, { routeStudy
     mainSource: selected?.source, status, candidate: selected?.result.id, decisionReason, genericExamLabel: Boolean(label.generic),
     candidateContexts: [...new Set(candidateSources.flatMap(entry => entry.candidates))], candidateSources,
     conflictingSources: (conflict ? strong : ambiguous ? sources.filter(entry => entry.result.ambiguous && !entry.generic) : []).map(entry => entry.source),
-    matchedAliases: [...new Set(sources.flatMap(entry => entry.matchedAliases))],
+    matchedAliases: [...new Set(sources.flatMap(entry => entry.matchedAliases).filter(Boolean))],
     events: ['EXAM_CONTEXT_RESOLUTION_STARTED', ...(candidateSources.length ? ['EXAM_CONTEXT_CANDIDATE'] : []),
       ...(sources.some(entry => entry.generic) ? ['EXAM_CONTEXT_GENERIC_LABEL'] : []), `EXAM_CONTEXT_${status}`],
   };

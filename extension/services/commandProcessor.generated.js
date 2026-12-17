@@ -37,6 +37,11 @@
       ]
     },
     {
+      id: "axilas",
+      label: "Axilas",
+      aliases: ["axilas", "axila", "axilar", "ultrassonografia de axilas", "ultrassom de axilas", "ecografia de axilas"]
+    },
+    {
       id: "tireoide",
       label: "Tireoide",
       aliases: [
@@ -147,7 +152,7 @@
   ];
   var normalize = (value) => String(value ?? "").toLowerCase().normalize("NFD").replace(new RegExp("\\p{M}", "gu"), "").replace(/\s+/gu, " ").trim();
   var escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  var normalizeLabel = (value) => normalize(value.replace(new RegExp("\\p{Pd}+", "gu"), " "));
+  var normalizeLabel = (value) => normalize(value.replace(/[\p{Pd}()]+/gu, " "));
   var anatomy = { thyroid: "tireoide", breast: "mama", abdomen: "abdome", scrotum: "escroto" };
   var catalogs = [...EXAM_CATALOG, { id: "escroto", label: "Escroto", aliases: ["escroto", "escrotal"] }];
   function resolveLabel(examName) {
@@ -160,6 +165,17 @@
     };
     const name = normalizeLabel(originalName);
     if (!name) return unknown;
+    if (/^estruturas superficiais axilas musculo ou tendao$/u.test(name)) {
+      return {
+        ...unknown,
+        generic: true,
+        candidates: ["axilas"],
+        matches: [{ id: "axilas", matchedAlias: "axilas" }]
+      };
+    }
+    if (/^(?:ultrassonografia|ultrassom|ecografia) (?:d[eo] )?(?:tendao|musculo)\b/u.test(name)) {
+      return { ...unknown, id: "unsupported", label: null, matchedAlias: null };
+    }
     const matchName = Object.hasOwn(anatomy, name) ? anatomy[name] : name;
     const matches = catalogs.map((exam) => {
       const alias = exam.aliases.filter(
@@ -197,6 +213,13 @@
         tireoidite: /\btireoidite\b/u,
         classificacao: /\b(?:ti[ -]?rads|chammas)\b/u
       },
+      axilas: {
+        "axila direita": /\baxila direita\b/u,
+        "axila esquerda": /\baxila esquerda\b/u,
+        axilas: /\baxilas\b/u,
+        "linfonodos axilares": /\blinfonodos? (?:axilar(?:es)?|da axila)\b/u,
+        "cadeia ou regi\xE3o axilar": /\b(?:cadeia|regiao) axilar\b/u
+      },
       escroto: {
         testiculo: /\btesticul[oa]s?\b/u,
         epididimo: /\bepididimo\b/u,
@@ -207,8 +230,9 @@
     };
     const signals = Object.fromEntries(Object.entries(patterns).map(([id, rules]) => [id, Object.keys(rules).filter((key) => rules[key].test(text))]));
     const classified = resolveDictatedExam(dictation);
-    const candidates = [.../* @__PURE__ */ new Set([...Object.keys(signals).filter((id) => signals[id].length >= 2 && (id !== "tireoide" || signals[id].some((signal) => ["tireoide", "tireoidite", "classificacao"].includes(signal)))), ...classified ? [classified] : []])];
-    const rival = candidates.length === 1 && Object.entries(signals).some(([id, hits]) => id !== candidates[0] && hits.length);
+    const rivalAxillary = /\b(?:tendao|tendinea|supraespinal|manguito rotador|musculo)\b/u.test(text);
+    const candidates = [.../* @__PURE__ */ new Set([...Object.keys(signals).filter((id) => id === "axilas" ? !rivalAxillary && (signals[id].length >= 2 || signals[id].includes("linfonodos axilares")) : signals[id].length >= 2 && (id !== "tireoide" || signals[id].some((signal) => ["tireoide", "tireoidite", "classificacao"].includes(signal)))), ...classified ? [classified] : []])];
+    const rival = candidates.length === 1 && Object.entries(signals).some(([id, hits]) => id !== candidates[0] && id !== "axilas" && hits.length);
     return { candidate: candidates.length === 1 && !rival ? candidates[0] : null, candidates, signals };
   }
   function resolveExamContext(examName, structured, dictation, { routeStudyId } = {}) {
@@ -248,7 +272,7 @@
     }
     const ambiguous = conflict || !selected && intrinsicAmbiguity;
     if (ambiguous && !conflict) decisionReason = "MULTIPLE_CONTEXTS_IN_SPECIFIC_LABEL";
-    const unsupported = selected?.result.id === "escroto";
+    const unsupported = ["escroto", "unsupported"].includes(selected?.result.id);
     const status = ambiguous ? "AMBIGUOUS" : unsupported ? "UNSUPPORTED" : selected ? "RESOLVED" : "UNAVAILABLE";
     const { originalName } = label;
     const candidateSources = sources.filter((entry) => entry.candidates.length).map(({ source, candidates }) => ({ source, candidates }));
@@ -267,7 +291,7 @@
       candidateContexts: [...new Set(candidateSources.flatMap((entry) => entry.candidates))],
       candidateSources,
       conflictingSources: (conflict ? strong : ambiguous ? sources.filter((entry) => entry.result.ambiguous && !entry.generic) : []).map((entry) => entry.source),
-      matchedAliases: [...new Set(sources.flatMap((entry) => entry.matchedAliases))],
+      matchedAliases: [...new Set(sources.flatMap((entry) => entry.matchedAliases).filter(Boolean))],
       events: [
         "EXAM_CONTEXT_RESOLUTION_STARTED",
         ...candidateSources.length ? ["EXAM_CONTEXT_CANDIDATE"] : [],
@@ -1317,6 +1341,15 @@
     ...kidney,
     ...ovary,
     ...liverLobes,
+    structure("axila_direita", /\baxila direita\b/u, "axila", "axilas", { laterality: "direito", nonVolumetric: true }),
+    structure("axila_esquerda", /\baxila esquerda\b/u, "axila", "axilas", { laterality: "esquerdo", nonVolumetric: true }),
+    structure(
+      "linfonodo_axilar",
+      /\blinfonodos? (?:axilar(?:es)?|da axila(?: direita| esquerda)?)\b/u,
+      "linfonodo",
+      "axilas",
+      { finding: true, nonVolumetric: true }
+    ),
     structure("rim", /\brim\b/u, "rim", "abdome"),
     structure("istmo_tireoide", /\bistmo(?: da tireoide)?\b/u, "istmo", "tireoide"),
     structure("istmo_uterino", /\bistmo (?:uterino|do utero)\b/u, "istmo_uterino", "transvaginal"),
@@ -1512,7 +1545,12 @@
     if (matches.length > 1) {
       const finding = matches.at(-1);
       if (matches.length === 2 && finding.finding && !matches[0].finding && dimensionsCue.test(value.slice(finding.end))) {
-        return { ...finding, anatomy: matches[0].anatomy, start: 0 };
+        const anatomy2 = matches[0].anatomy;
+        if (anatomy2 === "axilas" && finding.structure === "linfonodo") {
+          const axillaryNode = MEASUREMENT_STRUCTURES.find((item2) => item2.structure === "linfonodo_axilar");
+          return { ...axillaryNode, start: 0, end: finding.end };
+        }
+        return { ...finding, anatomy: anatomy2, start: 0 };
       }
       return null;
     }
@@ -1571,7 +1609,7 @@
           laterality: item?.laterality,
           measurementAnatomy: item?.anatomy,
           singleton: Boolean(item && !item.finding && item.structure !== "rim"),
-          volumeApplicable: item?.linear ? false : void 0,
+          volumeApplicable: item?.linear || item?.nonVolumetric ? false : void 0,
           type: !values.length ? "volume" : linear ? "linear" : `dimensions${values.length}d`,
           values,
           ...linear && values.length ? { value: values[0] } : {},
