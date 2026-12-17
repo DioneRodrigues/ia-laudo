@@ -48,21 +48,22 @@
     delete log.remoteCompletionToken;
     try { await EV.LogStore?.saveLog(log); } catch { console.warn('[Eden Voice] Falha de observabilidade; gravação preservada'); }
   }
-  function monitoringSnapshot(snapshot) {
+  function monitoringSnapshot(snapshot, includePatientName = false) {
     if (!snapshot) return undefined;
     const { identity, examName, examContextId, capturedAt, source, captureReason, enrichmentStatus, enrichmentReason, fields, clinical, routeStudyId } = snapshot;
     return { identity, examName, examContextId, capturedAt, source, captureReason, enrichmentStatus, enrichmentReason, fields, routeStudyId,
-      clinical: { procedureCode: clinical?.procedureCode, examCode: clinical?.examCode } };
+      patientName: includePatientName ? snapshot.patientName : undefined,
+      clinical: { procedureCode: clinical?.procedureCode, examCode: clinical?.examCode, studyDescription: clinical?.studyDescription } };
   }
   function metadata(row) {
     const processing = row.processing || {};
     const invalidation = row.examIdentityInvalidation;
     return { recordingId: row.id, timestamp: row.createdAt, patient: { name: row.patient?.name, gender: row.patient?.gender, age: row.patient?.age }, exam: row.exam,
-      examSnapshot: monitoringSnapshot(row.identityAtStart ?? row.examSnapshot), identityAtStop: monitoringSnapshot(row.identityAtStop),
+      examSnapshot: monitoringSnapshot(row.identityAtStart ?? row.examSnapshot, true), identityAtStop: monitoringSnapshot(row.identityAtStop, row.examIdentityInvalidation?.phase !== 'capture'),
       examIdentityInvalidation: invalidation && { ...invalidation, snapshot: monitoringSnapshot(invalidation.snapshot) },
       audio: { durationSeconds: row.audio?.durationSeconds, sizeBytes: row.audio?.sizeBytes ?? row.audio?.blob?.size, mimeType: row.audio?.mimeType, diagnostics: row.audio?.diagnostics },
       processing: { ...processing, status: row.status, identityCurrent: monitoringSnapshot(processing.identityCurrent),
-        identityBeforeInsert: monitoringSnapshot(processing.identityBeforeInsert), finalExamSnapshot: monitoringSnapshot(processing.finalExamSnapshot),
+        identityBeforeInsert: monitoringSnapshot(processing.identityBeforeInsert, processing.identityResult?.status === 'MATCH'), finalExamSnapshot: monitoringSnapshot(processing.finalExamSnapshot),
         identityRevalidations: processing.identityRevalidations?.map(({ snapshot, ...check }) => ({ ...check, snapshot: monitoringSnapshot(snapshot) })) }, insertion: row.insertion };
   }
   async function report(row, status, error) {

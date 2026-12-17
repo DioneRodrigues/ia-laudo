@@ -27,13 +27,13 @@ const contextTrace = trace => trace && {
       [id, traceList(trace.clinicalEvidence.signals?.[id])])) },
 };
 const examSnapshot = snapshot => snapshot && {
-  examName: string(snapshot.examName, 1000),
+  examName: string(snapshot.examName, 1000), patientName: string(snapshot.patientName, 500),
   capturedAt: string(snapshot.capturedAt, 40),
   source: reason(snapshot.source), captureReason: reason(snapshot.captureReason),
   enrichmentStatus: reason(snapshot.enrichmentStatus), enrichmentReason: reason(snapshot.enrichmentReason),
   enrichmentHttpStatus: count(snapshot.enrichmentHttpStatus),
   examContextId: reason(snapshot.examContextId),
-  clinical: { procedureCode: string(snapshot.clinical?.procedureCode, 100), examCode: string(snapshot.clinical?.examCode, 100) },
+  clinical: { procedureCode: string(snapshot.clinical?.procedureCode, 100), examCode: string(snapshot.clinical?.examCode, 100), studyDescription: string(snapshot.clinical?.studyDescription ?? snapshot.studyDescription, 1000) },
   identity: Object.fromEntries(identityFields
     .filter(key => typeof snapshot.identity?.[key] === 'string' && /^[\w.:-]{1,200}$/.test(snapshot.identity[key]))
     .map(key => [key, snapshot.identity[key]])),
@@ -53,7 +53,7 @@ export function sanitizeMonitoring(input = {}) {
   const audio = input.audio || {}, diagnostics = audio.diagnostics, processing = input.processing || {};
   const track = diagnostics?.track || {};
   return {
-    examSnapshot: examSnapshot(input.examSnapshot),
+    examSnapshot: examSnapshot(input.identityAtStart ?? input.examSnapshot),
     identityAtStop: examSnapshot(input.identityAtStop),
     examIdentityInvalidation: input.examIdentityInvalidation && {
       ...identityResult(input.examIdentityInvalidation), phase: reason(input.examIdentityInvalidation.phase),
@@ -65,7 +65,7 @@ export function sanitizeMonitoring(input = {}) {
         valid: bool(diagnostics.valid), code: string(diagnostics.code, 100), validationReason: string(diagnostics.validationReason, 100), validationDecision: string(diagnostics.validationDecision, 100), version: number(diagnostics.version), decodedDurationMs: number(diagnostics.decodedDurationMs), signal: { rms: number(diagnostics.signal?.rms), peak: number(diagnostics.signal?.peak), hasUsefulSignal: bool(diagnostics.signal?.hasUsefulSignal) },
         track: { enabled: bool(track.enabled), muted: bool(track.muted), readyState: ['live', 'ended'].includes(track.readyState) ? track.readyState : undefined, sampleRate: number(track.sampleRate), channelCount: number(track.channelCount) } } } : {}) },
     processing: { finalExamSnapshot: examSnapshot(processing.finalExamSnapshot), status: ['pending', 'failed', 'success', 'uploading', 'processing', 'transcribed', 'inserting'].includes(processing.status) ? processing.status : undefined,
-      identityCurrent: examSnapshot(processing.identityCurrent), identityBeforeInsert: examSnapshot(processing.identityBeforeInsert),
+      identityCurrent: examSnapshot(processing.identityCurrent), identityBeforeInsert: examSnapshot(processing.identityBeforeInsert ?? input.identityBeforeInsert),
       identityResult: identityResult(processing.identityResult), contextTrace: contextTrace(processing.contextTrace),
       identityPhase: reason(processing.identityPhase), identityValidationCount: count(processing.identityValidationCount),
       identityCaptureCount: count(processing.identityCaptureCount),

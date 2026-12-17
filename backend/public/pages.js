@@ -263,7 +263,10 @@
     }
     const { logs: recent } = await context.request('/admin/transcription-logs');
     if (!context.isCurrent()) return;
-    const patients = new Map(recent.map(row => [row.recordingId, row.patient?.name]));
+    const historyKey = row => `${row.doctorUserId}:${row.recordingId}`;
+    const history = new Map(recent.map(row => [historyKey(row), row]));
+    const patientName = row => row.patient?.name || history.get(historyKey(row))?.patient?.name;
+    const examName = row => row.exam?.name || history.get(historyKey(row))?.exam?.name;
     const names = [...new Set(rows.map(row => row.doctor?.name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
     const list = el('div.list');
     const draw = filters(page, [
@@ -277,18 +280,18 @@
       list.replaceChildren();
       table(list, [
         ['Data', row => format.date(row.createdAt)],
-        ['Paciente', row => el('span.two-line', el('strong', patients.get(row.recordingId) || 'Não disponível'), el('small', row.doctor?.name || 'Sem médico'))],
-        ['Exame', row => row.exam?.name],
+        ['Paciente', row => el('span.two-line', el('strong', patientName(row) || 'Não disponível'), el('small', row.doctor?.name || 'Sem médico'))],
+        ['Exame', examName],
         ['Duração', row => row.durationMs == null ? null : format.duration(row.durationMs / 1000)],
         ['Tamanho', row => format.size(row.sizeBytes)],
         ['Status', row => statusBadge(row.status)],
         ['Retenção', row => row.retentionUntil ? new Date(row.retentionUntil).toLocaleDateString('pt-BR') : 'Sem prazo'],
         ['', () => openButton('Abrir gravação')],
-      ], rows.filter(row => matches(filter.query, patients.get(row.recordingId), row.exam?.name) && (!filter.doctor || row.doctor?.name === filter.doctor)
+      ], rows.filter(row => matches(filter.query, patientName(row), examName(row)) && (!filter.doctor || row.doctor?.name === filter.doctor)
         && (!filter.status || row.status === filter.status) && sameDay(row.createdAt, filter.date) && sameDay(filter.retention ? row.retentionUntil : row.createdAt, filter.retention)), {
         onOpen: row => openDrawer('Gravação', body => {
           const audio = el('section');
-          body.append(el('div.detail-head', el('div', el('h2', patients.get(row.recordingId) || row.doctor?.name || 'Gravação'), el('p', row.exam?.name || 'Exame não identificado')), statusBadge(row.status)), audio);
+          body.append(el('div.detail-head', el('div', el('h2', patientName(row) || row.doctor?.name || 'Gravação'), el('p', examName(row) || 'Exame não identificado')), statusBadge(row.status)), audio);
           EdenAdminAudio.mount(audio, row);
         }),
         blank: rows.length ? undefined : empty('Nenhuma gravação no servidor', 'Os áudios aparecem aqui quando o armazenamento no servidor está habilitado.', null, 'wave'),

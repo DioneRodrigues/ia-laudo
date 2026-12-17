@@ -570,3 +570,58 @@ test('callback genérico preserva o domínio e a evidência da timeline da mesma
   assert.equal(row.attempts[0].checkpoints[0].code, 'TRANSCRIPTION_EMPTY');
   assert.equal(row.attempts[0].sha256, 'a'.repeat(64));
 });
+
+test('listagem preserva nomes anteriores e resolve snapshots sem patientId', () => {
+  const store = createTranscriptionLogStore();
+  const doctor = { id: 'doctor' };
+  store.receive({ eventId: 'first', recordingId: 'recording-a', processing: { attemptCount: 1 },
+    patient: { name: 'Maria da Silva' }, exam: { name: 'Abdome total' } }, doctor);
+  store.receive({ eventId: 'second', recordingId: 'recording-a', processing: { attemptCount: 2 },
+    patient: { name: null }, exam: { name: ' ' } }, doctor);
+  store.receive({ eventId: 'snapshot', recordingId: 'recording-b',
+    identityAtStart: { patientName: 'Paciente de teste', examName: 'Abdome total', identity: { patientId: null } },
+    identityAtStop: { patientName: 'Nome posterior', clinical: { studyDescription: 'Descrição posterior' } } }, doctor);
+  const rows = new Map(store.list().map(row => [row.recordingId, row]));
+  assert.equal(rows.get('recording-a').processing.attemptCount, 2);
+  assert.equal(rows.get('recording-a').patient.name, 'Maria da Silva');
+  assert.equal(rows.get('recording-a').exam.name, 'Abdome total');
+  assert.equal(rows.get('recording-b').patient.name, 'Paciente de teste');
+  assert.equal(rows.get('recording-b').exam.name, 'Abdome total');
+  const isolated = store.list([{ id: 'unrelated', doctorUserId: 'other', recordingId: 'recording-a', processing: { attemptCount: 3 } }]);
+  assert.equal(isolated.find(row => row.doctorUserId === 'other').patient.name, undefined);
+});
+
+test('API administrativa recupera exame canônico de auditoria antiga e nomes preservados na auditoria nova', async t => {
+  const { default: Fastify } = await import('fastify');
+  const { default: routes } = await import('../src/routes/adminRecordings.js');
+  const { createAudioRecordingService } = await import('../src/services/audioRecordingService.js');
+  const id = 'f53efac3-ebeb-4f68-b3eb-472a433488b2';
+  const owner = 'doctor';
+  const event = { actorUserId: owner, createdAt: new Date(), metadata: {
+    logId: 'attempt', attempt: 1, recording: { recordingId: id, exam: {}, createdAt: new Date().toISOString() },
+    processing: { identityBeforeInsert: { examName: 'Nome do snapshot' } },
+  } };
+  let canonicalName = null;
+  const database = {
+    auditEvent: { findMany: async () => [event] },
+    audioRecording: { findMany: async () => [{ recordingId: id, doctorUserId: owner, examName: 'Abdome total', patientName: canonicalName }] },
+  };
+  const app = Fastify();
+  t.after(() => app.close());
+  app.decorate('authenticateRequest', async request => { request.user = { role: 'ADMIN' }; });
+  await app.register(routes, { store: createTranscriptionLogStore(), recordings: createAudioRecordingService(database, { config: { enabled: true } }) });
+  const get = async () => {
+    const response = await app.inject('/admin/transcription-logs');
+    assert.equal(response.statusCode, 200);
+    return response.json().data.logs[0];
+  };
+  const old = await get();
+  assert.equal(old.exam.name, 'Abdome total');
+  assert.equal(old.patient.name, undefined);
+  event.metadata.examSnapshot = { patientName: 'Nome do snapshot' };
+  assert.equal((await get()).patient.name, 'Nome do snapshot');
+  event.metadata.patient = { name: 'Maria da Silva' };
+  assert.equal((await get()).patient.name, 'Maria da Silva');
+  canonicalName = 'Nome canônico';
+  assert.equal((await get()).patient.name, 'Nome canônico');
+});

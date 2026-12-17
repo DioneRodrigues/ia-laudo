@@ -152,6 +152,7 @@ model AudioRecording {
   durationMs Int?
   sha256 String @db.VarChar(64)
   status String @default("RECEIVED") @db.VarChar(30)
+  patientName String? @db.VarChar(500)
   examName String? @db.VarChar(1000)
   examContextId String? @db.VarChar(30)
   createdAt DateTime @default(now()) @db.Timestamptz(3)

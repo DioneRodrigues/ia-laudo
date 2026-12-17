@@ -5,14 +5,14 @@ import { AUDIO_FORMATS, audioError, hashFile } from './audioStorageService.js';
 export function recordingId(value) { if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) audioError('RECORDING_ID_INVALID', 400); return value.toLowerCase(); }
 export function publicRecording(row) { return { id: row.id, audioRecordingId: row.id, recordingId: row.recordingId, doctorUserId: row.doctorUserId, doctor: row.doctor ? { id: row.doctor.id, name: row.doctor.name } : undefined,
   persisted: !['RECEIVED','DELETING','DELETED'].includes(row.status), sizeBytes: row.sizeBytes, mimeType: row.mimeType, durationMs: row.durationMs, sha256: row.sha256,
-  status: row.status, createdAt: row.createdAt, retentionUntil: row.retentionUntil, deletedAt: row.deletedAt, deleteReason: row.deleteReason, exam: { name: row.examName, contextId: row.examContextId } }; }
+  patient: { name: row.patientName ?? null }, status: row.status, createdAt: row.createdAt, retentionUntil: row.retentionUntil, deletedAt: row.deletedAt, deleteReason: row.deleteReason, exam: { name: row.examName, contextId: row.examContextId } }; }
 export async function lockedRecording(tx, id) { await tx.$queryRaw`SELECT "id" FROM "AudioRecording" WHERE "id" = ${id}::uuid FOR UPDATE`; return tx.audioRecording.findUnique({ where: { id } }); }
 export function createAudioRecordingService(database, storage, { now = () => new Date() } = {}) {
   const enabled = storage.config.enabled;
   const available = () => { if (!enabled) audioError('AUDIO_STORAGE_DISABLED'); if (!database) audioError('AUDIO_STORAGE_UNAVAILABLE'); };
   return {
     enabled, storage,
-    async persist({ recordingId: supplied, user, filePath, mimeType, sizeBytes, durationMs, originalFilename, exam }) {
+    async persist({ recordingId: supplied, user, filePath, mimeType, sizeBytes, durationMs, originalFilename, exam, patientName }) {
       available(); const id = recordingId(supplied);
       if (!user?.id) audioError('AUTH_REQUIRED', 401);
       mimeType = mimeType.split(';')[0].toLowerCase(); const extension = AUDIO_FORMATS.get(mimeType);
@@ -25,6 +25,7 @@ export function createAudioRecordingService(database, storage, { now = () => new
         const data = { id: audioId, recordingId: id, doctorUserId: user.id, storageKey: `${createdAt.getUTCFullYear()}/${String(createdAt.getUTCMonth()+1).padStart(2,'0')}/${user.id}/${audioId}.${extension}`,
           originalFilename: originalFilename ? basename(originalFilename.replaceAll('\\', '/')).slice(0,255) : null, mimeType, sizeBytes, sha256,
           durationMs: Number.isFinite(durationMs) ? Math.max(0, Math.min(Math.round(durationMs), 36000000)) : null,
+          patientName: typeof patientName === 'string' ? patientName.trim().slice(0, 500) || null : null,
           examName: typeof exam?.name === 'string' ? exam.name.slice(0,1000) : null, examContextId: exam?.contextId || null, createdAt,
           retentionUntil: storage.config.retentionDays === 0 ? null : new Date(createdAt.getTime() + storage.config.retentionDays * 86400000) };
         try { row = await transaction(database, async tx => { const r = await tx.audioRecording.create({ data }); await audit(tx, user.id, 'AUDIO_RECORDING_RECEIVED', 'AudioRecording', r.id, { recordingId: id, sizeBytes, mimeType }); return r; }); }
@@ -57,8 +58,10 @@ export function createAudioRecordingService(database, storage, { now = () => new
       await database.audioRecording.updateMany({ where: { id, processingToken: token, status: 'PROCESSING', deletedAt: null }, data: { status: failed ? 'FAILED' : 'PROCESSED', processingUntil: null, ...(exam ? { examContextId: exam.contextId } : {}) } });
       return database.audioRecording.findUnique({ where: { id } });
     },
-    async auditAttempt(row, { logId, attempt, error, diagnostics, status, processing }) {
-      const metadata = JSON.parse(JSON.stringify({ logId, recording: publicRecording(row), attempt, error, diagnostics, status, processing }));
+    async auditAttempt(row, { logId, attempt, error, diagnostics, status, processing, displayMetadata }) {
+      // The status callback receives the public recording from the log store.
+      const recording = row.audioRecordingId ? row : publicRecording(row);
+      const metadata = JSON.parse(JSON.stringify({ logId, recording, attempt, error, diagnostics, status, processing, ...displayMetadata }));
       await audit(database, row.doctorUserId, 'AUDIO_PROCESSING_ATTEMPT', 'AudioRecording', row.id, metadata);
     },
     async readAttemptHistory() {
@@ -68,12 +71,26 @@ export function createAudioRecordingService(database, storage, { now = () => new
         orderBy: { createdAt: 'desc' }, take: 500,
         select: { metadata: true, createdAt: true, actorUserId: true, actor: { select: { name: true, login: true } } },
       });
+      const recordingIds = [...new Set(rows.map(row => row.metadata?.recording?.recordingId)
+        .filter(id => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)))];
+      const recordings = recordingIds.length ? await database.audioRecording.findMany({
+        where: { recordingId: { in: recordingIds } },
+        select: { recordingId: true, doctorUserId: true, examName: true, patientName: true },
+      }) : [];
+      const canonical = new Map(recordings.map(row => [`${row.doctorUserId}:${row.recordingId}`, row]));
       return rows.filter(row => row.actorUserId && row.metadata?.recording?.recordingId).map(row => {
         const { logId, recording, attempt, error, diagnostics, status, processing } = row.metadata;
-        return { id: logId, recordingId: recording.recordingId, doctorUserId: row.actorUserId,
+        const stored = canonical.get(`${row.actorUserId}:${recording.recordingId}`);
+        const serverAudio = { ...recording, patient: { name: stored?.patientName ?? recording.patient?.name },
+          exam: { ...recording.exam, name: stored?.examName ?? recording.exam?.name } };
+        return { id: logId, serverAudio, recordingId: recording.recordingId, doctorUserId: row.actorUserId,
           doctorName: row.actor?.name, doctorLogin: row.actor?.login, timestamp: recording.createdAt,
           audioSha256: recording.sha256, attemptTimestamp: row.createdAt.toISOString(),
-          exam: recording.exam, audio: { durationSeconds: recording.durationMs / 1000, sizeBytes: recording.sizeBytes, diagnostics },
+          patient: row.metadata.patient, exam: { ...recording.exam, ...row.metadata.exam,
+            name: stored?.examName?.trim() || row.metadata.exam?.name?.trim() || recording.exam?.name },
+          examSnapshot: row.metadata.identityAtStart ?? row.metadata.examSnapshot,
+          identityAtStop: row.metadata.identityAtStop, examIdentityInvalidation: row.metadata.examIdentityInvalidation,
+          audio: { durationSeconds: recording.durationMs / 1000, sizeBytes: recording.sizeBytes, diagnostics },
           status: status || (error ? 'error' : 'processing'), error, eventId: logId,
           processing: { ...processing, attemptCount: attempt, checkpoints: processing?.checkpoints?.length ? processing.checkpoints : error ? [{ attempt, stage: error.stage, code: error.code,
             status: 'failed', timestamp: row.createdAt.toISOString() }] : [] } };

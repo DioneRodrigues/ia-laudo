@@ -51,3 +51,29 @@ test('configuração: limites válidos e flag sem fallback silencioso',()=>{
   assert.equal(audioConfig({}).enabled,false); assert.equal(audioConfig({AUDIO_RETENTION_DAYS:'0'}).retentionDays,0);
   for(const env of [{AUDIO_STORAGE_DRIVER:'s3'},{SERVER_AUDIO_STORAGE_ENABLED:'yes'},{AUDIO_RETENTION_DAYS:'-1'},{AUDIO_MAX_FILE_SIZE_MB:'0'},{AUDIO_STORAGE_PATH:'relative'}])assert.throws(()=>audioConfig(env));
 });
+
+test('AudioRecording persiste nome sem patientId e preserva o nome em uploads posteriores', async t => {
+  const { createAudioRecordingService, publicRecording } = await import('../src/services/audioRecordingService.js');
+  const { source, storage } = await fixture(t);
+  let row;
+  const database = {
+    $transaction: async operation => operation(database),
+    $queryRaw: async () => [],
+    auditEvent: { create: async () => {} },
+    audioRecording: {
+      findUnique: async () => row,
+      create: async ({ data }) => (row = { ...data, status: 'RECEIVED' }),
+      update: async ({ data }) => (row = { ...row, ...data }),
+    },
+  };
+  const recordings = createAudioRecordingService(database, storage);
+  const input = { recordingId: randomUUID(), user: { id: randomUUID() }, filePath: source,
+    mimeType: 'audio/webm', sizeBytes: 10, durationMs: 1000, exam: { name: 'Abdome total' } };
+  assert.equal((await recordings.persist({ ...input, patientName: ' Maria da Silva ' })).patientName, 'Maria da Silva');
+  for (const patientName of [null, undefined, '', 'Outro nome']) {
+    const saved = await recordings.persist({ ...input, patientName });
+    assert.equal(publicRecording(saved).patient.name, 'Maria da Silva');
+  }
+  await assert.rejects(recordings.persist({ ...input, user: { id: randomUUID() }, patientName: 'Outro nome' }),
+    error => error.code === 'RECORDING_OWNERSHIP_CONFLICT');
+});

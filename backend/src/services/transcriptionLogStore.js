@@ -8,6 +8,33 @@ export const MAX_LOG_ENTRIES = 100;
 const safeString = (value, maximum = 120000) => typeof value === 'string' ? value.slice(0, maximum) : null;
 const safeDate = (value) => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null;
 
+const known = (...values) => values.find(value => typeof value === 'string' && value.trim())?.trim();
+const validFields = obj => Object.fromEntries(Object.entries(obj).filter(([, value]) => value !== undefined));
+
+function displayMetadata(entries) {
+  const starts = entries.map(row => row.identityAtStart ?? row.examSnapshot);
+  const stops = entries.map(row => row.examIdentityInvalidation?.phase === 'capture' ? null : row.identityAtStop);
+  const before = entries.map(row => row.processing?.identityResult?.status === 'MISMATCH' ? null
+    : row.processing?.identityBeforeInsert ?? row.identityBeforeInsert);
+  const snapshots = [...starts, ...stops, ...before];
+  const examDetail = field => known(...entries.map(row => row.exam?.[field] ?? row[field]),
+    ...snapshots.flatMap(snapshot => [snapshot?.clinical?.[field], snapshot?.[field]]));
+  return {
+    patient: validFields({
+      name: known(...entries.map(row => row.serverAudio?.patient?.name), ...entries.flatMap(row => [row.patient?.name, row.patientName]),
+        ...snapshots.map(snapshot => snapshot?.patientName), ...entries.map(row => row.patient?.patientName)),
+      patientId: known(...entries.map(row => row.patient?.patientId ?? row.patientId),
+        ...snapshots.flatMap(snapshot => [snapshot?.identity?.patientId, snapshot?.patientId])),
+    }),
+    exam: validFields({
+      name: known(...entries.map(row => row.serverAudio?.exam?.name), ...entries.flatMap(row => [row.exam?.name, row.examName]),
+        ...entries.flatMap(row => [row.exam?.studyDescription, row.studyDescription]),
+        ...snapshots.flatMap(snapshot => [snapshot?.examName, snapshot?.clinical?.studyDescription, snapshot?.studyDescription])),
+      studyDescription: examDetail('studyDescription'), examCode: examDetail('examCode'), procedureCode: examDetail('procedureCode'),
+    }),
+  };
+}
+
 export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {}) {
   const logs = [];
   const completionTokens = new Map();
@@ -26,6 +53,16 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
 
   const mergeMetadata = (log, input) => {
     const metadata = sanitizeMonitoring(input);
+    const patientName = known(input?.patient?.name, input?.patientName);
+    const examName = known(input?.exam?.name, input?.examName);
+    if (patientName) log.patient.name = safeString(patientName, 500);
+    if (examName) log.exam.name = safeString(examName, 1000);
+    for (const field of ['studyDescription', 'examCode', 'procedureCode']) {
+      const value = known(input?.exam?.[field], input?.[field]);
+      if (value) log.exam[field] = safeString(value, 1000);
+    }
+    const patientId = known(input?.patient?.patientId, input?.patientId);
+    if (patientId) log.patient.patientId = safeString(patientId, 200);
     if (metadata.recordingId && !log.serverAudio) log.recordingId = metadata.recordingId;
     log.audio = { ...log.audio, ...Object.fromEntries(Object.entries(metadata.audio).filter(([, v]) => v !== undefined)) };
     if (metadata.examSnapshot && !log.examSnapshot) log.examSnapshot = metadata.examSnapshot;
@@ -100,6 +137,12 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
     serverAudio(id, metadata) { const log = get(id); if (log) { log.serverAudio = structuredClone(metadata); log.recordingId = metadata.recordingId; } },
     processingDecision(id, decision) { const log = get(id); if (log) Object.assign(log.processing ??= {}, decision); },
     audioDigest(id, sha256) { const log = get(id); if (log && /^[a-f0-9]{64}$/u.test(sha256)) log.audioSha256 = sha256; },
+    attemptDisplayMetadata(id) {
+      const log = get(id);
+      if (!log) return undefined;
+      return structuredClone({ patient: log.patient, exam: log.exam, examSnapshot: log.examSnapshot,
+        identityAtStop: log.identityAtStop, examIdentityInvalidation: log.examIdentityInvalidation });
+    },
     attemptMetadata(id) { return structuredClone(get(id)?.processing || {}); },
     serverAudioFor(id) { return get(id)?.serverAudio; },
     setExamContext(id, exam) {
@@ -185,7 +228,11 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
         groups.set(key, group);
       }
       const results = [...groups.values()].map(group => {
-        if (!group[0].recordingId || !group[0].doctorUserId) return group[0];
+        const project = (row, entries) => {
+          const display = displayMetadata(entries);
+          return { ...row, patient: { ...row.patient, ...display.patient }, exam: { ...row.exam, ...display.exam } };
+        };
+        if (!group[0].recordingId || !group[0].doctorUserId) return project(group[0], group);
         const attempts = new Map();
         for (const log of group) {
           const number = log.processing?.attemptCount || 1;
@@ -210,7 +257,9 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
           event.stage === 'transcription' && event.status === 'failed' && attempt.log?.error?.code === 'TRANSCRIPTION_EMPTY'
             ? { ...event, code: 'TRANSCRIPTION_EMPTY' } : event);
         const checkpoints = all.flatMap(attemptCheckpoints);
-        return { ...latest, processing: { ...latest.processing, attemptCount: all.at(-1).attempt, checkpoints },
+        const displayRows = [latest, ...group.filter(row => row !== latest)
+          .sort((a, b) => (b.processing?.attemptCount || 1) - (a.processing?.attemptCount || 1))];
+        return { ...project(latest, displayRows), processing: { ...latest.processing, attemptCount: all.at(-1).attempt, checkpoints },
           attempts: all.map(item => ({ attempt: item.attempt, status: item.log?.status, error: item.log?.error,
             trigger: item.log?.processing?.attemptTrigger, retryDecision: item.log?.processing?.retryDecision,
             retryReason: item.log?.processing?.retryReason, timestamp: item.log?.processing?.lastAttemptAt || item.log?.attemptTimestamp || item.log?.timestamp,

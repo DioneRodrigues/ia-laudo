@@ -11,6 +11,7 @@ test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros',
   const page = await browser.newPage(); const exceptions = [];
   page.on('pageerror', e => exceptions.push(e.message));
   const store = createTranscriptionLogStore(); const { id } = store.begin({ patient: { patientName: 'Paciente de teste' }, exam: { name: 'Abdome' } });
+  store.serverAudio(id, { recordingId: id, patient: { name: 'Nome canônico' }, exam: { name: 'Abdome' } });
   store.addTranscript(id, { clinicalFilter: { mode: 'ai' }, filterDetails: { segments: [{ text: 'Rim direito.', includeInReport: true, reason: 'report' }, { text: 'Vamos lá.', includeInReport: false, reason: 'conversation' }] },
     measurements: [{ structure: 'rim_direito', values: [11,4.3,4.8], axes: { longitudinal: 11, anteroposterior: 4.3, transverse: 4.8 }, unit: 'cm', volume: 118.7, volumeUnit: 'cm³' }, { structure: 'lobo_direito_tireoide', values: [4.5,3.2,1], unit: 'cm' }],
     systemCommands: [{ id: 'calculate-volume', label: 'Calcular volume', detectedText: 'Calcular o volume', action: 'calculate_volume', executed: true }],
@@ -22,13 +23,19 @@ test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros',
     const path = new URL(route.request().url()).pathname;
     if (path === '/auth/me') return route.fulfill({ json: { success: true, data: { user: { name: 'Admin', role: 'ADMIN' } } } });
     if (path === '/admin/transcription-logs') return route.fulfill({ json: { success: true, data: { logs } } });
+    if (path === '/admin/dashboard') return route.fulfill({ json: { success: true, data: { transcriptions: 1, errors: 0, doctors: 1, users: 1, recordings: 1, bytes: 1000 } } });
+    if (path === '/app') return route.fulfill({ contentType: 'text/html', body: await readFile(new URL('../public/admin.html', import.meta.url)) });
     const file = { '/app/transcriptions': 'admin.html', '/admin/app.js': 'app.js', '/admin/ui.js': 'ui.js', '/admin/pages.js': 'pages.js', '/admin/bi.js': 'bi.js', '/admin/transcriptionDetails.js': 'transcriptionDetails.js', '/admin/ai.js': 'ai.js', '/admin/commandCatalog.js': 'commandCatalog.generated.js', '/admin/audio.js': 'audio.js', '/admin/errorMessages.js': 'errorMessages.js', '/admin/styles.css': 'admin.css' }[path];
     if (!file) return route.fulfill({ status: 404 });
     return route.fulfill({ contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html', body: await readFile(new URL(`../public/${file}`, import.meta.url)) });
   });
+  await page.goto('http://admin.test/app');
+  await page.getByRole('cell', { name: 'Nome canônico', exact: true }).waitFor();
   await page.goto('http://admin.test/app/transcriptions');
+  await page.getByRole('cell', { name: 'Nome canônico', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Detalhes' }).click();
   const panel = page.locator('.detail-panel');
+  await panel.getByRole('heading', { name: 'Nome canônico', exact: true }).waitFor();
   let text = await panel.textContent();
   for (const expected of ['IA (ai)', 'INCLUÍDO', 'IGNORADO', 'Rim direito.', 'Vamos lá.', 'siliconeoma', 'Substituição de teste', '118,7', 'contexto, unidade ou dimensões não elegíveis', 'Comandos do sistema', 'Calcular volume', 'Expressão detectada: "Calcular o volume"', 'Ação: calculate_volume', 'Executado: Sim', 'Longitudinal: 11', 'Ântero-posterior: 4,3', 'Transversal: 4,8', 'BACKEND_502', '502']) assert.ok(text.includes(expected), expected);
   assert.equal(await panel.getByText('Texto final preparado', { exact: true }).count(), 1);

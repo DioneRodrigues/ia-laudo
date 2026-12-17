@@ -60,7 +60,7 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
       const processing = logStore.attemptMetadata(request.params.logId);
       try {
         await recordings.auditAttempt?.(storedAudio, { logId: request.params.logId, attempt: processing.attemptCount || 1,
-          error: status === 'error' ? createProcessingError(error?.stage, error) : null, status, processing,
+          error: status === 'error' ? createProcessingError(error?.stage, error) : null, status, processing, displayMetadata: logStore.attemptDisplayMetadata?.(request.params.logId),
           diagnostics: sanitizeMonitoring(metadata || {}).audio.diagnostics });
       } catch { app.log.warn({ event: 'audio_attempt_audit_failed', logId: request.params.logId }); }
     }
@@ -120,6 +120,9 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
         suppliedRecordingId = validateRecordingId(suppliedRecordingId ?? monitoring?.recordingId);
         if (monitoring?.recordingId && validateRecordingId(monitoring.recordingId) !== suppliedRecordingId) audioError('RECORDING_ID_INVALID',400);
       }
+      const patientName = [(monitoring?.identityAtStart ?? monitoring?.examSnapshot)?.patientName, patientContext?.patientName, monitoring?.patient?.name]
+        .find(value => typeof value === 'string' && value.trim())?.trim();
+      if (patientName) patientContext = { ...patientContext, patientName };
       const structured = patientContext?.examClinical;
       const traceOptions = { routeStudyId: monitoring?.examSnapshot?.routeStudyId };
       if (archive && (!request.user?.id || monitoring?.audio?.diagnostics?.valid !== false
@@ -139,7 +142,7 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
       logStore.metadata(logId, { ...monitoring, ...(suppliedRecordingId ? { recordingId: suppliedRecordingId } : {}), audio: { ...monitoring?.audio, durationSeconds: audioDurationSeconds, sizeBytes: size, mimeType } });
       if (recordings.enabled) {
         stage = 'audio_storage';
-        storedAudio = await recordings.persist({ recordingId: suppliedRecordingId, user: request.user, filePath, mimeType, sizeBytes: size, durationMs: audioDurationSeconds * 1000, originalFilename, exam });
+        storedAudio = await recordings.persist({ recordingId: suppliedRecordingId, user: request.user, filePath, mimeType, sizeBytes: size, durationMs: audioDurationSeconds * 1000, originalFilename, exam, patientName });
         logStore.serverAudio?.(logId, publicRecording(storedAudio));
         if (archive && storedAudio.status === 'PROCESSED') return reply.code(409).send({ success: false, code: 'RECORDING_ALREADY_PROCESSED' });
         storedAudio = await recordings.startProcessing(storedAudio.id, logId); processingClaimed = true;
@@ -238,7 +241,7 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
     if (storedAudio && processingClaimed && recordings.auditAttempt) {
       try {
         await recordings.auditAttempt(storedAudio, { logId, attempt: monitoring?.processing?.attemptCount || 1,
-          error: errorDetail, processing: logStore.attemptMetadata(logId), diagnostics: sanitizeMonitoring(monitoring || {}).audio.diagnostics });
+          error: errorDetail, processing: logStore.attemptMetadata(logId), displayMetadata: logStore.attemptDisplayMetadata?.(logId), diagnostics: sanitizeMonitoring(monitoring || {}).audio.diagnostics });
       } catch { app.log.warn({ event: 'audio_attempt_audit_failed', logId }); }
     }
     app.log.info({ event: 'transcription', logId, durationMs: Math.round(performance.now() - started), bytes: size, success: !failure, statusCode });
