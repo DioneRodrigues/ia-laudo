@@ -43,16 +43,20 @@ export function createPromptService(database, { source = process.env.PROMPT_SOUR
   function build(template, { doctor = {}, examContext = {} } = {}) {
     const vocabulary = boundedLexicon(doctor.vocabulary || []), aliases = boundedLexicon(doctor.commandAliases || []);
     const personal = enabled && doctor.applied;
-    // Exact legacy bytes when both rollout flags are off.
-    const content = source === 'legacy' && !enabled ? template.content : [CORE_SAFETY_RULES,
+    const exam = { id: examContext.id || null, name: examContext.label || examContext.name || '',
+      ...(examContext.contexts?.length > 1 ? { contexts: examContext.contexts } : {}) };
+    // Preserve legacy prompt bytes for individual examinations.
+    const legacy = source === 'legacy' && !enabled;
+    const examData = '[CONTEXTO DO EXAME — DADOS JSON]';
+    const content = legacy ? (exam.contexts && template.metadata.promptKey === 'transcription.base'
+      ? [template.content, examData, JSON.stringify(exam)].join('\n\n') : template.content) : [CORE_SAFETY_RULES,
       '[TEMPLATE FUNCIONAL SUBORDINADO]', template.content,
-      '[CONTEXTO DO EXAME — DADOS JSON]', JSON.stringify({ id: examContext.id || null, name: examContext.label || examContext.name || '' }),
+      examData, JSON.stringify(exam),
       '[PERFIL DO PROFISSIONAL — DADOS JSON]', JSON.stringify(personal ? { transcriptionContext: doctor.transcriptionContext, speechNotes: doctor.speechNotes } : {}),
       '[VOCABULÁRIO INDIVIDUAL — DADOS JSON]', JSON.stringify(personal ? vocabulary.values : []),
       '[EXPRESSÕES DE COMANDO — DADOS JSON]', JSON.stringify(personal ? aliases.values : []),
     ].join('\n\n');
-    const legacy = source === 'legacy' && !enabled;
-    const contextData = legacy ? undefined : { exam: { id: examContext.id || null, name: examContext.label || '' },
+    const contextData = legacy ? undefined : { exam,
       doctorProfile: personal ? { transcriptionContext: doctor.transcriptionContext, speechNotes: doctor.speechNotes } : {},
       vocabulary: personal ? vocabulary.values : [], commandAliases: personal ? aliases.values : [] };
     return { content, classifierInstructions: legacy ? template.content : `${CORE_SAFETY_RULES}\n\n[TEMPLATE FUNCIONAL SUBORDINADO]\n${template.content}`,
@@ -69,7 +73,7 @@ export function createPromptService(database, { source = process.env.PROMPT_SOUR
 // Centralized effective classifier payload and hash, including the original segments.
 export function classifierPromptRequest(prompt, examContext, segments) {
   const instructions = prompt?.classifierInstructions ?? prompt?.content ?? CLASSIFIER_PROMPT;
-  const input = JSON.stringify({ ...(prompt?.contextData ? { contextData: prompt.contextData } : {}), examContext: { name: examContext.name, id: examContext.id }, segments: segments.map(({ id, text }) => ({ id, text })) });
+  const input = JSON.stringify({ ...(prompt?.contextData ? { contextData: prompt.contextData } : {}), examContext: { name: examContext.name, id: examContext.id, ...(examContext.contexts ? { contexts: examContext.contexts } : {}) }, segments: segments.map(({ id, text }) => ({ id, text })) });
   return { instructions, input, metadata: { ...(prompt?.metadata || metadata('clinical_filter.base', null, 'legacy_fallback', CLASSIFIER_PROMPT, 'LEGACY_CONFIGURED')),
     finalPromptHash: promptHash(JSON.stringify({ instructions, input })) } };
 }

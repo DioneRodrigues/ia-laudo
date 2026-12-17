@@ -2,7 +2,7 @@ import { audioError, AUDIO_FORMATS, hashFile } from '../services/audioStorageSer
 import { recordingId as validateRecordingId, publicRecording } from '../services/audioRecordingService.js';
 import { createProcessingError, sanitizeMonitoring } from '../services/monitoringMetadata.js';
 import { prepareClinicalDictationWithAI } from '../services/aiClinicalPipeline.js';
-import { resolveExamContext, resolveExamMetadata } from '../config/examCatalog.js';
+import { applicableMedicalCommands, resolveExamContext, resolveExamMetadata } from '../config/examCatalog.js';
 import { createWriteStream } from 'node:fs';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -75,7 +75,7 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
     let patientContext = null, audioDurationSeconds = 0, recordingStartedAt = null, recordingFinishedAt = null;
     let logId = null, completionToken = null;
     let transcriptionStartedAt = null, transcriptionDurationMs = 0;
-    let medicalCommandCount = 0, examResolutionSource = 'automatic';
+    let processingContextCommandCount = 0, medicalCommandCount = 0, examResolutionSource = 'automatic';
     let clinical = {}, monitoring = null, stage = 'transcription', mimeType, failureDiagnostics = {};
     let medicalCommands = [];
     let commandProcessing = { success: true };
@@ -163,8 +163,12 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
       if (typeof text !== 'string' || !text.trim()) throw Object.assign(httpError(502, 'Nenhuma fala foi reconhecida.'), { code: 'TRANSCRIPTION_EMPTY' });
       logStore.checkpoint(logId, 'transcription');
       originalText = text;
-      const personalCommands = processingContext.medicalCommands;
+
       const resolvedExam = resolveExamContext(patientContext?.examName, structured, originalText, traceOptions);
+      const personalCommands = applicableMedicalCommands(processingContext.medicalCommands, resolvedExam);
+      processingContextCommandCount = personalCommands.length;
+      processingContext.metadata.medicalCommandsAvailable = processingContextCommandCount;
+      logStore.aiConfiguration?.(logId, processingContext.metadata);
       exam = resolveExamMetadata(patientContext?.examName, resolvedExam);
       examResolutionSource = resolvedExam.source || examResolutionSource;
       logStore.setExamContext(logId, exam);
@@ -246,7 +250,7 @@ export default async function transcribeRoutes(app, { recordings, uploadsDir, tr
     }
     app.log.info({ event: 'transcription', logId, durationMs: Math.round(performance.now() - started), bytes: size, success: !failure, statusCode });
     return reply.code(statusCode).send(failure ? { success: false, serverAudio, error: failure.message, code: errorDetail.code, upstreamCode: errorDetail.technical.upstreamCode, errorDetail, logId, completionToken } : {
-      success: true, serverAudio, ...clinical, originalText, text, commandProcessing, medicalCommandCount, medicalCommands, exam, examResolution: { source: examResolutionSource }, logId, completionToken,
+      success: true, serverAudio, ...clinical, originalText, text, commandProcessing, medicalCommandCount, medicalCommands, exam, ...(exam?.contextIds ? { medicalCommandsAvailable: processingContextCommandCount } : {}), examResolution: { source: examResolutionSource }, logId, completionToken,
     });
   };
   app.post('/transcribe', processAudio);

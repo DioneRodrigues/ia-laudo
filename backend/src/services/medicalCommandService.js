@@ -123,6 +123,7 @@ export function createCommandRuntime(database, source = process.env.MEDICAL_COMM
           const id = commandId(usage.medicalCommandId);
           if (!records.has(id)) records.set(id, await service.get(id, request.user.id));
           usage.id = id;
+          usage.examContextId = records.get(id).examContextId;
         }
         usage.doctorUserId = request.user.id;
       }

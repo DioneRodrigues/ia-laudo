@@ -111,6 +111,7 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
           name: safeString(exam?.name, 1000),
           normalizedName: safeString(exam?.normalizedName, 1000),
           contextId: safeString(exam?.contextId, 100),
+          ...(exam?.contextIds ? { contextIds: exam.contextIds } : {}),
           contextTrace: exam?.contextTrace,
           contextLabel: safeString(exam?.contextLabel, 100),
           matchedAlias: safeString(exam?.matchedAlias, 1000),
@@ -147,7 +148,7 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
     serverAudioFor(id) { return get(id)?.serverAudio; },
     setExamContext(id, exam) {
       const log = get(id);
-      if (log) Object.assign(log.exam, { contextId: exam.contextId, contextTrace: exam.contextTrace, contextLabel: exam.contextLabel, matchedAlias: exam.matchedAlias, source: exam.source, resolution: exam.resolution });
+      if (log) Object.assign(log.exam, { contextId: exam.contextId, ...(exam.contextIds ? { contextIds: exam.contextIds } : {}), contextTrace: exam.contextTrace, contextLabel: exam.contextLabel, matchedAlias: exam.matchedAlias, source: exam.source, resolution: exam.resolution });
     },
     aiConfiguration(id, metadata) {
       const log = get(id); if (!log) return false;
@@ -173,6 +174,7 @@ export function createTranscriptionLogStore({ maxEntries = MAX_LOG_ENTRIES } = {
       log.commands = Array.isArray(commands) ? commands.slice(0, 1000).map((command) => ({
         id: safeString(command?.id, 200) || '',
         medicalCommandId: safeString(command?.medicalCommandId, 200) || null,
+        ...(command.examContextId ? { examContextId: safeString(command.examContextId, 30) } : {}),
         doctorUserId: log.doctorUserId || null,
         executed: command?.executed ?? command?.execute ?? true,
         label: safeString(command?.label, 1000) || '',

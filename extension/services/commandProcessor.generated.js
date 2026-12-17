@@ -152,7 +152,16 @@
   ];
   var normalize = (value) => String(value ?? "").toLowerCase().normalize("NFD").replace(new RegExp("\\p{M}", "gu"), "").replace(/\s+/gu, " ").trim();
   var escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  var normalizeLabel = (value) => normalize(value.replace(/[\p{Pd}()]+/gu, " "));
+  var normalizeLabel = (value) => normalize(value.replace(new RegExp("\\p{Cf}", "gu"), "").replace(/[\p{Pd}()]+/gu, " ").replace(/[.!]+$/u, ""));
+  var COMPOSITE_EXAM_CONTEXTS = new Map(
+    [
+      "mamaria com axilas",
+      "mam\xE1ria com axilas",
+      "mamas com axilas",
+      "ultrassonografia mamaria com axilas",
+      "ultrassonografia mam\xE1ria com axilas"
+    ].map((alias) => [normalizeLabel(alias), ["mama", "axilas"]])
+  );
   var anatomy = { thyroid: "tireoide", breast: "mama", abdomen: "abdome", scrotum: "escroto" };
   var catalogs = [...EXAM_CATALOG, { id: "escroto", label: "Escroto", aliases: ["escroto", "escrotal"] }];
   function resolveLabel(examName) {
@@ -165,6 +174,17 @@
     };
     const name = normalizeLabel(originalName);
     if (!name) return unknown;
+    const contexts = COMPOSITE_EXAM_CONTEXTS.get(name);
+    if (contexts) {
+      return {
+        id: contexts[0],
+        label: contexts.map((id) => EXAM_CATALOG.find((exam) => exam.id === id).label).join(" + "),
+        contexts: [...contexts],
+        matchedAlias: name,
+        originalName,
+        matches: contexts.map((id) => ({ id, matchedAlias: name }))
+      };
+    }
     if (/^estruturas superficiais axilas musculo ou tendao$/u.test(name)) {
       return {
         ...unknown,
@@ -249,7 +269,7 @@
         candidate: result.id,
         candidates: matches.map((item) => item.id),
         matchedAliases: matches.map((item) => item.matchedAlias),
-        matchedRule: result.generic ? "alternative_label" : matches.length ? "catalog_alias" : null,
+        matchedRule: result.contexts ? "composite_alias" : result.generic ? "alternative_label" : matches.length ? "catalog_alias" : null,
         priority: index + 1,
         generic: Boolean(result.generic),
         result
@@ -257,9 +277,12 @@
     });
     const clinical = clinicalEvidence(dictation);
     const strong = sources.slice(0, -1).filter((entry) => entry.candidate);
-    const conflict = new Set(strong.map((entry) => entry.candidate)).size > 1;
+    const compositeLabel = label.contexts && strong.every((entry) => entry.candidates.every((id) => label.contexts.includes(id)));
+    const structuredComposite = strong.find((entry) => entry.result.contexts);
+    const compatibleStructured = structuredComposite && strong.every((entry) => entry.candidates.every((id) => structuredComposite.result.contexts.includes(id)));
+    const conflict = !compositeLabel && !compatibleStructured && new Set(strong.map((entry) => entry.candidate)).size > 1;
     const intrinsicAmbiguity = sources.some((entry) => entry.result.ambiguous && !entry.generic);
-    let selected = conflict ? null : strong[0];
+    let selected = conflict ? null : compositeLabel ? sources.at(-1) : compatibleStructured ? structuredComposite : strong[0];
     let decisionReason = conflict ? "CONFLICTING_STRUCTURED_SOURCES" : selected ? "SPECIFIC_STRUCTURED_SOURCE" : "INSUFFICIENT_EVIDENCE";
     if (!selected && !conflict && !intrinsicAmbiguity) {
       if (label.id) {
@@ -274,10 +297,19 @@
     if (ambiguous && !conflict) decisionReason = "MULTIPLE_CONTEXTS_IN_SPECIFIC_LABEL";
     const unsupported = ["escroto", "unsupported"].includes(selected?.result.id);
     const status = ambiguous ? "AMBIGUOUS" : unsupported ? "UNSUPPORTED" : selected ? "RESOLVED" : "UNAVAILABLE";
+    const contexts = unsupported || !selected ? [] : selected.result.contexts || [selected.result.id];
+    if (contexts.length > 1) decisionReason = "COMPOSITE_EXAM_CONTEXT";
+    const compositeTrace = contexts.length > 1 ? {
+      compositeMatch: true,
+      primaryContext: contexts[0],
+      resolvedContexts: contexts,
+      matchedAlias: selected.result.matchedAlias
+    } : {};
     const { originalName } = label;
     const candidateSources = sources.filter((entry) => entry.candidates.length).map(({ source, candidates }) => ({ source, candidates }));
     if (clinical.candidates.length) candidateSources.push({ source: "clinicalEvidence", candidates: clinical.candidates });
     const trace = {
+      ...compositeTrace,
       originalName: originalName.slice(0, 1e3),
       normalizedName: normalizeLabel(originalName).slice(0, 1e3),
       ...typeof routeStudyId === "string" ? { routeStudyId: routeStudyId.slice(0, 200) } : {},
@@ -300,6 +332,7 @@
       ]
     };
     return {
+      ...contexts.length > 1 ? { contexts } : {},
       id: unsupported ? null : selected?.result.id ?? null,
       label: unsupported ? null : selected?.result.label ?? null,
       matchedAlias: selected?.result.matchedAlias ?? null,
@@ -315,12 +348,23 @@
       name: context.originalName,
       normalizedName: normalizeLabel(context.originalName),
       contextId: context.id,
+      ...context.contexts ? { contextIds: context.contexts } : {},
       contextLabel: context.label,
       matchedAlias: context.matchedAlias,
       source: context.source || (context.id ? "exam_alias" : null),
       resolution: context.id ? "automatic" : "unresolved",
       contextTrace: context.trace
     };
+  }
+  var examContextIds = (exam) => exam?.contexts ?? (exam?.id ? [exam.id] : []);
+  function applicableMedicalCommands(commands, exam) {
+    const ids = examContextIds(exam);
+    const rank = (command) => {
+      const index = ids.findIndex((id) => command.exams?.includes(id));
+      return index < 0 ? ids.length : index;
+    };
+    const applicable = commands.filter((command) => command.active !== false && (command.exams?.includes("global") || ids.some((id) => command.exams?.includes(id))));
+    return ids.length > 1 ? applicable.sort((a, b) => rank(a) - rank(b) || String(a.id).localeCompare(String(b.id))) : applicable;
   }
 
   // src/config/medicalCommandDetection.js
@@ -351,12 +395,14 @@
     axes: /\b(longitudinal|antero[ -]?posterior|ap|transversal|transverso)\b/
   };
   var EXAM_REPORT_TERMS = {
+    axilas: /^(?:(?:a|as) )?(?:axilas?|(?:regiao|cadeia) axilar|linfonodos?)(?:\b)/u,
     tireoide: /^istmo[,: ]+\d+(?:[.,]\d+)?[.!]?$/,
     abdome: /^(rim|figado|vesicula|coledoco|pancreas|baco|aorta)\b/,
-    mama: /^(mamilo|retroareolar|mama|bi[ -]?rads)\b/,
+    mama: /^(?:(?:a|as) )?(?:mamilo|retroareolar|mamas?|bi[ -]?rads|qse|qsi|qie|qii|quadrante|tecido mamario|(?:pequen[oa]s? )?(?:cistos?|nodulos?|lesoes?|lesao|imagem anecoica))\b/u,
     transvaginal: /^(endometrio|miometrio|ovar(?:io)?|utero|diu)\b/
   };
   var NEXT_EXAM = /^(?:(?:ai|agora)[, ]+)?proximo exame\b/u;
+  var ECTOPIC_BREAST_REPORT = /^(?:um pouquinho de |pequena quantidade de )?tecido mamario ectopico\b/u;
 
   // src/services/medicalCommandNegation.js
   var escapeRegex2 = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1126,6 +1172,15 @@
               logger,
               `[Eden Voice] WARN: Alias duplicado ${JSON.stringify(alias)} entre ${owner.id} e ${command.id}`
             );
+            if (owner.replacement !== command.replacement && owner.examContextId !== command.examContextId) {
+              (logger.warn || logger.info).call(logger, {
+                event: "MEDICAL_COMMAND_REPLACEMENT_CONFLICT",
+                selectedCommandId: owner.id,
+                selectedContext: owner.examContextId,
+                conflictingCommandId: command.id,
+                conflictingContext: command.examContextId
+              });
+            }
           }
           continue;
         }
@@ -1158,9 +1213,7 @@
       const examContext = context.resolvedExam || resolveExamContext(context.examName);
       details.exam = resolveExamMetadata(context.examName, examContext);
       details.examResolution = { source: examContext.source || "automatic" };
-      const allowedCommands = commands.filter(
-        (command) => command.active !== false && (command.exams?.includes("global") || examContext.id !== null && command.exams?.includes(examContext.id))
-      );
+      const allowedCommands = applicableMedicalCommands(commands, examContext);
       logger.info(
         `[Eden Voice] Exame no Eden: ${JSON.stringify(examContext.originalName)}`
       );
@@ -1202,6 +1255,7 @@
           ...command.doctorUserId ? {
             medicalCommandId: command.id,
             doctorUserId: command.doctorUserId,
+            examContextId: command.examContextId || command.exams?.[0],
             executed: true,
             negated: false
           } : {},
@@ -1344,6 +1398,13 @@
     structure("axila_direita", /\baxila direita\b/u, "axila", "axilas", { laterality: "direito", nonVolumetric: true }),
     structure("axila_esquerda", /\baxila esquerda\b/u, "axila", "axilas", { laterality: "esquerdo", nonVolumetric: true }),
     structure(
+      "tecido_mamario_ectopico_axilar",
+      /\btecido mamario ectopico (?:em|na) (?:regiao axilar|axila)(?: direita| esquerda)?\b/u,
+      "tecido_mamario_ectopico",
+      "axilas",
+      { finding: true, nonVolumetric: true }
+    ),
+    structure(
       "linfonodo_axilar",
       /\blinfonodos? (?:axilar(?:es)?|da axila(?: direita| esquerda)?)\b/u,
       "linfonodo",
@@ -1434,13 +1495,13 @@
 
   // src/services/medicalCommandDetector.js
   function detectMedicalCommands(text, context = {}) {
-    const exam = context.resolvedExam ? context.resolvedExam.id : context.examName != null ? resolveExamContext(context.examName).id : resolveExamContext(typeof context.examContext === "string" ? context.examContext : context.examContext?.id).id;
-    const allowed = (context.medicalCommands ?? MEDICAL_COMMANDS).filter((command) => command.active !== false && (command.exams?.includes("global") || exam && command.exams?.includes(exam)));
+    const exam = context.resolvedExam ?? resolveExamContext(context.examName ?? (typeof context.examContext === "string" ? context.examContext : context.examContext?.id));
+    const allowed = applicableMedicalCommands(context.medicalCommands ?? MEDICAL_COMMANDS, exam);
     const commands = findMedicalCommandCandidates(text, allowed, { info() {
     }, warn() {
     } }).map(({ start, end, command, alias }) => ({
       id: command.id,
-      ...command.doctorUserId ? { medicalCommandId: command.id, doctorUserId: command.doctorUserId, replacement: command.replacement, executed: false } : {},
+      ...command.doctorUserId ? { medicalCommandId: command.id, doctorUserId: command.doctorUserId, examContextId: command.examContextId || command.exams?.[0], replacement: command.replacement, executed: false } : {},
       label: command.label || command.id,
       alias,
       detectedText: text.slice(start, end),
@@ -1453,7 +1514,11 @@
 
   // src/services/clinicalDictationFilter.js
   function filterClinicalDictation(text, context = {}, details = {}) {
-    const exam = context.examContext ?? context.examContextId ?? resolveExamContext(context.examName).id;
+    const exam = context.resolvedExam ?? {
+      ...resolveExamContext(context.examName),
+      ...context.examContext ?? context.examContextId ? { id: context.examContext ?? context.examContextId } : {}
+    };
+    const contexts = examContextIds(exam);
     const protectedCommands = context.protectedCommands ?? detectMedicalCommands(text, context).commands;
     const measurementHints = context.measurementHints ?? detectMeasurements(text, context);
     const systemCommands = context.systemCommands ?? detectSystemCommands(text);
@@ -1472,7 +1537,7 @@
       else if (NEXT_EXAM.test(value) || PATIENT_MOVEMENT.test(value) || DICTATION_PATTERNS.instruction.test(value)) intent = "instruction";
       else if (DICTATION_PATTERNS.patient.test(value)) intent = "patient_answer";
       else if (DICTATION_PATTERNS.conversation.test(value)) intent = "conversation";
-      else if (DICTATION_PATTERNS.report.test(value) || EXAM_REPORT_TERMS[exam]?.test(value) || /^\d/.test(value) && DICTATION_PATTERNS.axes.test(value)) intent = "report";
+      else if (DICTATION_PATTERNS.report.test(value) || contexts.some((id) => EXAM_REPORT_TERMS[id]?.test(value) || ["mama", "axilas"].includes(id) && ECTOPIC_BREAST_REPORT.test(value)) || /^\d/.test(value) && DICTATION_PATTERNS.axes.test(value)) intent = "report";
       let reason = intent;
       if (measurementHint?.strongEvidence) {
         intent = "report";
@@ -1827,7 +1892,9 @@
 
   // src/services/clinicalPipeline.js
   function prepareClinicalDictation(originalText, context = {}, logger = console, options = {}) {
-    const examContext = context.resolvedExam ? context.resolvedExam.id : context.examContext ?? context.examContextId ?? resolveExamContext(context.examName).id;
+    const resolvedExam = context.resolvedExam ?? (context.examName != null ? resolveExamContext(context.examName) : void 0);
+    const examContext = resolvedExam ? resolvedExam.id : context.examContext ?? context.examContextId;
+    if (resolvedExam) context = { ...context, resolvedExam };
     const originalSegments = segmentTranscription(originalText);
     const systemCommands = detectSystemCommands(originalText, originalSegments);
     const filterDetails = {};

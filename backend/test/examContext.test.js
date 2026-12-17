@@ -205,3 +205,85 @@ test('catálogo axilar usa somente comandos ativos do proprietário e do context
   assert.equal(await run(mauro), 'Frase de axilas');
   assert.equal(await run(outro), 'Linfonodos normais');
 });
+
+test('exame combinado mantém mama como primário e resolve os dois catálogos sem depender do ditado', () => {
+  for (const title of ['Mamaria com axilas', 'Mamária com axilas', 'Mamas com axilas', 'Ultrassonografia mamária com axilas']) {
+    const exam = resolveExamContext(title, { bodyPart: 'BREAST' }, 'A axila esquerda está normal.');
+    assert.equal(exam.id, 'mama');
+    assert.deepEqual(exam.contexts, ['mama', 'axilas']);
+    assert.equal(exam.trace.decisionReason, 'COMPOSITE_EXAM_CONTEXT');
+    assert.equal(resolveExamMetadata(title, exam).contextLabel, 'Mama + Axilas');
+  }
+  for (const [label, expected] of [['Mamaria', 'mama'], ['Second Look', 'mama'], ['Axilas', 'axilas'],
+    ['Tireoide', 'tireoide'], ['Transvaginal', 'transvaginal'], ['Abdome', 'abdome']]) {
+    const exam = resolveExamContext(label);
+    assert.deepEqual(exam.contexts ?? [exam.id], [expected]);
+  }
+  assert.equal(resolveExamContext(superficial, {}, axillaryDictation).id, 'axilas');
+  const prepared = prepareClinicalDictation('Axila direita normal. Axila esquerda, 1,7 por 0,7.', { examName: 'Mamaria com axilas' }, silent);
+  assert.match(prepared.filteredText, /Axila direita normal/);
+  assert.equal(prepared.measurements[0].structure, 'axila_esquerda');
+  assert.equal(prepared.measurements[0].volumeApplicable, false);
+});
+
+test('os dois catálogos ativos são combinados por médico e conflitos preferem o primário', async () => {
+  const { createCommandRuntime } = await import('../src/services/medicalCommandService.js');
+  const { createProcessingContextService } = await import('../src/services/processingContext.js');
+  const fernanda = 'c26b6144-3289-40af-b112-7f54ab48e4ab', sung = 'c26b6144-3289-40af-b112-7f54ab48e4ac';
+  const third = 'c26b6144-3289-40af-b112-7f54ab48e4ad';
+  const rows = [];
+  const add = (doctorUserId, examContextId, count) => {
+    for (let i = 0; i < count; i++) rows.push({ doctorUserId, examContextId, active: true,
+      id: `${doctorUserId}-${examContextId}-${i}`, aliases: [{ alias: i === 0 ? 'achado teste' : `frase ${examContextId} ${i}` }],
+      replacement: examContextId === 'mama' ? 'Origem mamária' : 'Origem axilar' });
+  };
+  for (const [doctor, mama, axila] of [[fernanda, 10, 4], [sung, 9, 2], [third, 3, 2]]) { add(doctor, 'axilas', axila); add(doctor, 'mama', mama); }
+  const database = { user: { findUnique: async () => ({ role: 'DOCTOR', active: true }) },
+    medicalCommand: { findMany: async ({ where }) => rows.filter(row => row.doctorUserId === where.doctorUserId && row.active === where.active) } };
+  const service = createProcessingContextService(database, createCommandRuntime(database, 'database'));
+  const name = 'Mamaria com axilas';
+  const resolvedExam = resolveExamContext(name);
+  for (const [id, count] of [[fernanda, 14], [sung, 11], [third, 5]]) {
+    const result = await service.load({ user: { id, role: 'DOCTOR' } }, name);
+    assert.equal(result.metadata.medicalCommandsAvailable, count);
+    assert.ok(result.medicalCommands.every(command => command.doctorUserId === id));
+    assert.match(result.transcriptionPrompt.content, /"contexts":\["mama","axilas"\]/);
+    const warnings = [], details = {};
+    const text = createMedicalCommandProcessor(result.medicalCommands)('Achado teste.', details, { info() {}, warn: message => warnings.push(message) }, { resolvedExam });
+    assert.equal(text, 'Origem mamária.');
+    assert.equal(details.commands.length, 1);
+    assert.equal(details.commands[0].examContextId, 'mama');
+    assert.match(warnings.join(' '), /Alias duplicado/);
+  }
+});
+
+test('timeout real do classificador preserva achados mamários e axilares do caso informado', async () => {
+  const { prepareClinicalDictationWithAI } = await import('../src/services/aiClinicalPipeline.js');
+  const examName = 'Mamaria com axilas';
+  const resolvedExam = resolveExamContext(examName);
+  assert.equal(resolvedExam.trace.compositeMatch, true);
+  assert.equal(resolvedExam.trace.status, 'RESOLVED');
+  assert.deepEqual(resolvedExam.trace.resolvedContexts, ['mama', 'axilas']);
+  const clinical = [
+    'Tecido mamário ectópico em região axilar de 4,55 por 2,35.',
+    'Um pouquinho de tecido mamário ectópico.',
+    'Tecido mamário ectópico em região axilar esquerda, medindo 5,71 por 2,5.',
+    'Pequeno cisto no QSE da mama esquerda.',
+  ];
+  const speech = ['Você acha que é maior da direita ou da esquerda?', 'Você sente?', 'Pode subir?', 'Eu acho.', 'Esteticamente.', 'Não faz.'];
+  const result = await prepareClinicalDictationWithAI([...clinical, ...speech].join(' '), { examName, resolvedExam, medicalCommands: [] }, silent, {
+    classifier: () => new Promise(() => {}),
+    config: { ENABLE_AI_FILTER: true, TIMEOUT_MS: 10, USE_DETERMINISTIC_FALLBACK: true },
+  });
+  assert.equal(result.clinicalFilter.fallbackReason, 'AI_CLASSIFIER_TIMEOUT');
+  assert.equal(result.clinicalFilter.mode, 'deterministic_fallback');
+  assert.deepEqual(result.filterDetails.segments.filter(s => s.includeInReport).map(s => s.text), clinical);
+  assert.ok(result.filterDetails.segments.filter(s => s.includeInReport).every(s => s.intent === 'report'));
+  assert.deepEqual(result.measurements.map(m => [m.structure, m.values, m.volumeApplicable, m.volume]), [
+    ['tecido_mamario_ectopico_axilar', [4.55, 2.35], false, undefined],
+    ['tecido_mamario_ectopico_axilar', [5.71, 2.5], false, undefined],
+  ]);
+  const conflict = resolveExamContext('', { examCode: 'Tireoide', studyDescription: 'Abdome total' });
+  assert.equal(conflict.trace.status, 'AMBIGUOUS');
+  assert.deepEqual(conflict.trace.conflictingSources, ['examCode', 'studyDescription']);
+});

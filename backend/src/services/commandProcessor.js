@@ -1,6 +1,6 @@
 import { isMedicalCommandNegated } from "./medicalCommandNegation.js";
 import {
-  resolveExamContext,
+  applicableMedicalCommands, resolveExamContext,
   resolveExamMetadata,
 } from "../config/examCatalog.js";
 
@@ -854,6 +854,12 @@ export function findMedicalCommandCandidates(
             logger,
             `[Eden Voice] WARN: Alias duplicado ${JSON.stringify(alias)} entre ${owner.id} e ${command.id}`,
           );
+          if (owner.replacement !== command.replacement && owner.examContextId !== command.examContextId) {
+            (logger.warn || logger.info).call(logger, {
+              event: 'MEDICAL_COMMAND_REPLACEMENT_CONFLICT', selectedCommandId: owner.id,
+              selectedContext: owner.examContextId, conflictingCommandId: command.id, conflictingContext: command.examContextId,
+            });
+          }
         }
         continue;
       }
@@ -900,12 +906,7 @@ export function createMedicalCommandProcessor(commands) {
     details.exam = resolveExamMetadata(context.examName, examContext);
     details.examResolution = { source: examContext.source || "automatic" };
 
-    const allowedCommands = commands.filter(
-      (command) =>
-        command.active !== false &&
-        (command.exams?.includes("global") ||
-          (examContext.id !== null && command.exams?.includes(examContext.id))),
-    );
+    const allowedCommands = applicableMedicalCommands(commands, examContext);
 
     logger.info(
       `[Eden Voice] Exame no Eden: ${JSON.stringify(examContext.originalName)}`,
@@ -957,6 +958,7 @@ export function createMedicalCommandProcessor(commands) {
           ? {
               medicalCommandId: command.id,
               doctorUserId: command.doctorUserId,
+              examContextId: command.examContextId || command.exams?.[0],
               executed: true,
               negated: false,
             }

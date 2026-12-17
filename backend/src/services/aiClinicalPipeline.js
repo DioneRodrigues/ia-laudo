@@ -30,7 +30,7 @@ export async function prepareClinicalDictationWithAI(originalText, context, logg
         if (signal?.aborted) abort();
       });
       classification = await Promise.race([deadline, Promise.resolve().then(() => classifier({
-        segments, examContext: { name: exam.label || '', id: exam.id }, protectedCommands: commands,
+        segments, examContext: { name: exam.label || '', id: exam.id, ...(exam.contexts ? { contexts: exam.contexts } : {}) }, protectedCommands: commands,
         signal: controller.signal, timeoutMs: config.TIMEOUT_MS, prompt: context.clinicalFilterPrompt, onPromptUsed: context.onClinicalPromptUsed,
       }))]);
       validateClassification(segments, classification);
@@ -49,6 +49,6 @@ export async function prepareClinicalDictationWithAI(originalText, context, logg
   const result = prepareClinicalDictation(originalText, context, logger, { classification, mode: classification ? 'ai' : 'deterministic_fallback' });
   if (blocked) result.filterDetails.failed = true;
   Object.assign(result.clinicalFilter, { fallbackReason: classification ? null : aiStatus.code, aiStatus,
-    examContext: { examName: context.examName || '', examContextId: exam.id, examResolution: exam.id ? 'resolved' : 'unresolved' } });
+    examContext: { examName: context.examName || '', examContextId: exam.id, ...(exam.contexts ? { examContextIds: exam.contexts } : {}), examResolution: exam.id ? 'resolved' : 'unresolved' } });
   return result;
 }

@@ -161,7 +161,12 @@ const normalize = (value) =>
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const normalizeLabel = (value) => normalize(value.replace(/[\p{Pd}()]+/gu, " "));
+const normalizeLabel = (value) => normalize(value.replace(/\p{Cf}/gu, "").replace(/[\p{Pd}()]+/gu, " ").replace(/[.!]+$/u, ""));
+const COMPOSITE_EXAM_CONTEXTS = new Map(
+  ['mamaria com axilas', 'mamária com axilas', 'mamas com axilas',
+    'ultrassonografia mamaria com axilas', 'ultrassonografia mamária com axilas']
+    .map(alias => [normalizeLabel(alias), ['mama', 'axilas']]),
+);
 const anatomy = { thyroid: 'tireoide', breast: 'mama', abdomen: 'abdome', scrotum: 'escroto' };
 const catalogs = [...EXAM_CATALOG, { id: 'escroto', label: 'Escroto', aliases: ['escroto', 'escrotal'] }];
 
@@ -176,6 +181,12 @@ function resolveLabel(examName) {
 
   const name = normalizeLabel(originalName);
   if (!name) return unknown;
+  const contexts = COMPOSITE_EXAM_CONTEXTS.get(name);
+  if (contexts) {
+    return { id: contexts[0], label: contexts.map(id => EXAM_CATALOG.find(exam => exam.id === id).label).join(' + '),
+      contexts: [...contexts], matchedAlias: name, originalName,
+      matches: contexts.map(id => ({ id, matchedAlias: name })) };
+  }
   if (/^estruturas superficiais axilas musculo ou tendao$/u.test(name)) {
     return { ...unknown, generic: true, candidates: ['axilas'],
       matches: [{ id: 'axilas', matchedAlias: 'axilas' }] };
@@ -255,14 +266,18 @@ export function resolveExamContext(examName, structured, dictation, { routeStudy
     const matches = result.matches || (result.id ? [result] : []);
     return { source, value, normalizedValue: normalizeLabel(value), candidate: result.id,
       candidates: matches.map(item => item.id), matchedAliases: matches.map(item => item.matchedAlias),
-      matchedRule: result.generic ? 'alternative_label' : matches.length ? 'catalog_alias' : null,
+      matchedRule: result.contexts ? 'composite_alias' : result.generic ? 'alternative_label' : matches.length ? 'catalog_alias' : null,
       priority: index + 1, generic: Boolean(result.generic), result };
   });
   const clinical = clinicalEvidence(dictation);
   const strong = sources.slice(0, -1).filter(entry => entry.candidate);
-  const conflict = new Set(strong.map(entry => entry.candidate)).size > 1;
+  const compositeLabel = label.contexts && strong.every(entry => entry.candidates.every(id => label.contexts.includes(id)));
+  const structuredComposite = strong.find(entry => entry.result.contexts);
+  const compatibleStructured = structuredComposite && strong.every(entry =>
+    entry.candidates.every(id => structuredComposite.result.contexts.includes(id)));
+  const conflict = !compositeLabel && !compatibleStructured && new Set(strong.map(entry => entry.candidate)).size > 1;
   const intrinsicAmbiguity = sources.some(entry => entry.result.ambiguous && !entry.generic);
-  let selected = conflict ? null : strong[0];
+  let selected = conflict ? null : compositeLabel ? sources.at(-1) : compatibleStructured ? structuredComposite : strong[0];
   let decisionReason = conflict ? 'CONFLICTING_STRUCTURED_SOURCES' : selected ? 'SPECIFIC_STRUCTURED_SOURCE' : 'INSUFFICIENT_EVIDENCE';
   if (!selected && !conflict && !intrinsicAmbiguity) {
     if (label.id) {
@@ -277,11 +292,15 @@ export function resolveExamContext(examName, structured, dictation, { routeStudy
   if (ambiguous && !conflict) decisionReason = 'MULTIPLE_CONTEXTS_IN_SPECIFIC_LABEL';
   const unsupported = ['escroto', 'unsupported'].includes(selected?.result.id);
   const status = ambiguous ? 'AMBIGUOUS' : unsupported ? 'UNSUPPORTED' : selected ? 'RESOLVED' : 'UNAVAILABLE';
+  const contexts = unsupported || !selected ? [] : selected.result.contexts || [selected.result.id];
+  if (contexts.length > 1) decisionReason = 'COMPOSITE_EXAM_CONTEXT';
+  const compositeTrace = contexts.length > 1 ? { compositeMatch: true, primaryContext: contexts[0], resolvedContexts: contexts,
+    matchedAlias: selected.result.matchedAlias } : {};
   const { originalName } = label;
   const candidateSources = sources.filter(entry => entry.candidates.length).map(({ source, candidates }) => ({ source, candidates }));
   if (clinical.candidates.length) candidateSources.push({ source: 'clinicalEvidence', candidates: clinical.candidates });
   const trace = {
-    originalName: originalName.slice(0, 1000), normalizedName: normalizeLabel(originalName).slice(0, 1000),
+    ...compositeTrace, originalName: originalName.slice(0, 1000), normalizedName: normalizeLabel(originalName).slice(0, 1000),
     ...(typeof routeStudyId === 'string' ? { routeStudyId: routeStudyId.slice(0, 200) } : {}),
     sources: sources.map(({ result, ...entry }) => entry), clinicalEvidence: clinical,
     mainSource: selected?.source, status, candidate: selected?.result.id, decisionReason, genericExamLabel: Boolean(label.generic),
@@ -291,7 +310,7 @@ export function resolveExamContext(examName, structured, dictation, { routeStudy
     events: ['EXAM_CONTEXT_RESOLUTION_STARTED', ...(candidateSources.length ? ['EXAM_CONTEXT_CANDIDATE'] : []),
       ...(sources.some(entry => entry.generic) ? ['EXAM_CONTEXT_GENERIC_LABEL'] : []), `EXAM_CONTEXT_${status}`],
   };
-  return { id: unsupported ? null : selected?.result.id ?? null, label: unsupported ? null : selected?.result.label ?? null,
+  return { ...(contexts.length > 1 ? { contexts } : {}), id: unsupported ? null : selected?.result.id ?? null, label: unsupported ? null : selected?.result.label ?? null,
     matchedAlias: selected?.result.matchedAlias ?? null, originalName, ambiguous, structuredConflict: conflict, trace,
     source: selected?.source === 'clinicalEvidence' ? 'dictation' : selected?.source === 'examName' ? undefined : selected ? 'structured' : undefined };
 }
@@ -301,10 +320,26 @@ export function resolveExamMetadata(examName, context = resolveExamContext(examN
     name: context.originalName,
     normalizedName: normalizeLabel(context.originalName),
     contextId: context.id,
+    ...(context.contexts ? { contextIds: context.contexts } : {}),
     contextLabel: context.label,
     matchedAlias: context.matchedAlias,
     source: context.source || (context.id ? "exam_alias" : null),
     resolution: context.id ? "automatic" : "unresolved",
     contextTrace: context.trace,
   };
+}
+
+
+export const examContextIds = exam => exam?.contexts ?? (exam?.id ? [exam.id] : []);
+
+export function applicableMedicalCommands(commands, exam) {
+  const ids = examContextIds(exam);
+  const rank = command => {
+    const index = ids.findIndex(id => command.exams?.includes(id));
+    return index < 0 ? ids.length : index;
+  };
+  const applicable = commands.filter(command => command.active !== false &&
+    (command.exams?.includes('global') || ids.some(id => command.exams?.includes(id))));
+  return ids.length > 1 ? applicable.sort((a, b) => rank(a) - rank(b) ||
+    String(a.id).localeCompare(String(b.id))) : applicable;
 }

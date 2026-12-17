@@ -63,7 +63,7 @@
     return el('li.record', el('div.record-head', el('strong', command.label || command.id), command.negated ? badge('Negado', 'pending') : executed == null ? null : badge(executed ? 'Aplicado' : 'Não aplicado', executed ? 'success' : 'neutral')),
       el('p.hint', `Detectado: “${command.detectedText || ''}” · Expressão cadastrada: “${command.alias || ''}”`),
       el('p.replacement', command.replacement || ''),
-      el('details', el('summary', 'Identificação'), facts([['ID', command.medicalCommandId || command.id], ['Médico proprietário', command.doctorUserId || 'Legado'], ['Negado', yesNo(command.negated)], ['Executado', yesNo(executed)]])));
+      el('details', el('summary', 'Identificação'), facts([['ID', command.medicalCommandId || command.id], ['Médico proprietário', command.doctorUserId || 'Legado'], ['Contexto da frase', command.examContextId], ['Negado', yesNo(command.negated)], ['Executado', yesNo(executed)]])));
   }
   function clinicalFilter(log) {
     if (!log.clinicalFilter && !log.filterDetails) return null;
@@ -142,7 +142,7 @@
       examIdentity(log),
       section('Resolução do contexto', context ? facts([
         ['Nome do exame', context.originalName], ['Fonte principal', context.mainSource],
-        ['Candidatos encontrados', context.candidateContexts?.join(', ') || null], ['Aliases', context.matchedAliases?.join(', ') || null],
+        ['Candidatos encontrados', context.candidateContexts?.join(', ') || null], ['Contextos resolvidos', context.resolvedContexts?.join(' + ') || null], ['Aliases', context.matchedAliases?.join(', ') || null],
         ['Evidência clínica', context.clinicalEvidence?.candidate], ['Resultado', [context.status, context.candidate].filter(Boolean).join(' · ')],
         ['Motivo', context.decisionReason], ['Conflito', context.conflictingSources?.join(', ') || null],
       ]) : muted('Este registro não contém o trace do resolvedor.'), context && technical('Trace do resolvedor', context)),

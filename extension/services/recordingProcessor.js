@@ -343,7 +343,10 @@
       const originalContext = EV.resolveExamContext(original?.examName, original?.clinical, row.transcription.originalText,
         { routeStudyId: original?.routeStudyId });
       const resolvedContext = originalContext.id || originalContext.trace?.status === 'UNSUPPORTED' ? originalContext : currentContext;
-      if (revalidation && (resolvedContext.id ?? null) !== (row.exam.contextId ?? null) && !row.insertion?.success) {
+      const preparedContexts = row.exam.contextIds ?? (row.exam.contextId ? [row.exam.contextId] : []);
+      const currentContexts = resolvedContext.contexts ?? (resolvedContext.id ? [resolvedContext.id] : []);
+      const contextsChanged = preparedContexts.length !== currentContexts.length || currentContexts.some(id => !preparedContexts.includes(id));
+      if (revalidation && ((resolvedContext.id ?? null) !== (row.exam.contextId ?? null) || contextsChanged) && !row.insertion?.success) {
         const medicalCommands = EV.PersonalCommands ? await EV.PersonalCommands.load() : [];
         const commandContext = { examName: row.exam.name, resolvedExam: resolvedContext, medicalCommands };
         const clinical = EV.prepareClinicalDictation(row.transcription.originalText, commandContext);

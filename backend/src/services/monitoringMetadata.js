@@ -12,6 +12,7 @@ const traceList = input => Array.isArray(input) ? input.slice(0, 20).map(item =>
 const contextTrace = trace => trace && {
   originalName: string(trace.originalName, 1000), normalizedName: string(trace.normalizedName, 1000), routeStudyId: reason(trace.routeStudyId),
   status: reason(trace.status), mainSource: reason(trace.mainSource), candidate: reason(trace.candidate), decisionReason: reason(trace.decisionReason),
+  compositeMatch: bool(trace.compositeMatch), primaryContext: reason(trace.primaryContext), matchedAlias: string(trace.matchedAlias, 200), resolvedContexts: traceList(trace.resolvedContexts),
   genericExamLabel: bool(trace.genericExamLabel), candidateContexts: traceList(trace.candidateContexts),
   conflictingSources: traceList(trace.conflictingSources), matchedAliases: traceList(trace.matchedAliases), events: traceList(trace.events),
   candidateSources: (Array.isArray(trace.candidateSources) ? trace.candidateSources : []).slice(0, 8).map(item => ({
@@ -86,7 +87,7 @@ export function sanitizeMonitoring(input = {}) {
 export function sanitizePipeline(input) {
   if (!input || typeof input.finalText !== 'string') return null;
   const list = value => Array.isArray(value) ? value.slice(0, 1000) : [];
-  const command = c => ({ id: string(c?.id), medicalCommandId: string(c?.medicalCommandId), doctorUserId: string(c?.doctorUserId), executed: bool(c?.executed), label: string(c?.label, 1000), alias: string(c?.alias, 1000), detectedText: string(c?.detectedText, 5000), replacement: string(c?.replacement, 30000), negated: bool(c?.negated), execute: bool(c?.execute) });
+  const command = c => ({ id: string(c?.id), medicalCommandId: string(c?.medicalCommandId), doctorUserId: string(c?.doctorUserId), examContextId: reason(c?.examContextId), executed: bool(c?.executed), label: string(c?.label, 1000), alias: string(c?.alias, 1000), detectedText: string(c?.detectedText, 5000), replacement: string(c?.replacement, 30000), negated: bool(c?.negated), execute: bool(c?.execute) });
   const segment = s => ({ id: number(s?.id), text: string(s?.text, 10000), includeInReport: bool(s?.includeInReport), include: bool(s?.include), reason: reason(s?.reason), intent: reason(s?.intent), classifierReason: reason(s?.classifierReason), possibleMeasurementRepair: bool(s?.possibleMeasurementRepair), measurementReviewReason: reason(s?.measurementReviewReason) });
   return {
     originalText: string(input.originalText, 120000), filteredText: string(input.filteredText, 120000), finalText: string(input.finalText, 120000), durationMs: number(input.durationMs),

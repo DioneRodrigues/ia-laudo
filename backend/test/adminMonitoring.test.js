@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createTranscriptionLogStore } from '../src/services/transcriptionLogStore.js';
+import { resolveExamMetadata } from '../src/config/examCatalog.js';
 import { prepareClinicalDictation } from '../src/services/clinicalPipeline.js';
 
 test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros', { timeout: 30000 }, async t => {
@@ -81,5 +82,10 @@ test('admin: registros antigos, IA, fallback, comandos, volume, etapas e erros',
   for (const expected of ['Identidade original', 'Identidade atual', 'US Transvaginal', 'TV-TEST', 'MATCH', 'STRUCTURED_IDENTITY_MATCH']) {
     await panel.getByText(expected, { exact: true }).waitFor();
   }
+  const combined = store.begin({ exam: resolveExamMetadata('Mamaria com axilas') });
+  logs = store.list().filter(log => log.id === combined.id);
+  await page.reload();
+  await page.getByRole('button', { name: 'Detalhes' }).click();
+  await panel.getByText('Mama + Axilas · Automático', { exact: true }).waitFor();
   assert.deepEqual(exceptions, []);
 });

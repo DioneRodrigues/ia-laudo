@@ -9,9 +9,12 @@ export const DICTATION_PATTERNS = {
   axes: /\b(longitudinal|antero[ -]?posterior|ap|transversal|transverso)\b/,
 };
 export const EXAM_REPORT_TERMS = {
+  axilas: /^(?:(?:a|as) )?(?:axilas?|(?:regiao|cadeia) axilar|linfonodos?)(?:\b)/u,
   tireoide: /^istmo[,: ]+\d+(?:[.,]\d+)?[.!]?$/,
   abdome: /^(rim|figado|vesicula|coledoco|pancreas|baco|aorta)\b/,
-  mama: /^(mamilo|retroareolar|mama|bi[ -]?rads)\b/,
+  mama: /^(?:(?:a|as) )?(?:mamilo|retroareolar|mamas?|bi[ -]?rads|qse|qsi|qie|qii|quadrante|tecido mamario|(?:pequen[oa]s? )?(?:cistos?|nodulos?|lesoes?|lesao|imagem anecoica))\b/u,
   transvaginal: /^(endometrio|miometrio|ovar(?:io)?|utero|diu)\b/,
 };
 export const NEXT_EXAM = /^(?:(?:ai|agora)[, ]+)?proximo exame\b/u;
+
+export const ECTOPIC_BREAST_REPORT = /^(?:um pouquinho de |pequena quantidade de )?tecido mamario ectopico\b/u;

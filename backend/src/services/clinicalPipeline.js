@@ -8,7 +8,9 @@ import { calculateMeasurements } from './measurementCalculator.js';
 import { NEXT_EXAM, normalizeClinical, PATIENT_MOVEMENT } from '../config/clinicalDictation.js';
 import { resolveExamContext } from '../config/examCatalog.js';
 export function prepareClinicalDictation(originalText, context = {}, logger = console, options = {}) {
-  const examContext = context.resolvedExam ? context.resolvedExam.id : context.examContext ?? context.examContextId ?? resolveExamContext(context.examName).id;
+  const resolvedExam = context.resolvedExam ?? (context.examName != null ? resolveExamContext(context.examName) : undefined);
+  const examContext = resolvedExam ? resolvedExam.id : context.examContext ?? context.examContextId;
+  if (resolvedExam) context = { ...context, resolvedExam };
   const originalSegments = segmentTranscription(originalText);
   const systemCommands = detectSystemCommands(originalText, originalSegments);
   const filterDetails = {};

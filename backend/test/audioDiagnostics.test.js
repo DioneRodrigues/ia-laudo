@@ -330,15 +330,17 @@ test('arquivamento reutiliza a persistência autenticada e não chama o transcri
   assert.equal(transcribed, 0);
 });
 
-for (const scenario of ['transient', 'unavailable', 'navigation']) {
-  test(`identidade do abdome durante a transcrição e revalidação: ${scenario}`, async () => {
+for (const scenario of ['transient', 'unavailable', 'navigation', 'composite']) {
+  test(`identidade durante a transcrição e revalidação: ${scenario}`, async () => {
     const context = await harness(), EV = context.EdenVoice;
     for (const script of ['content/patientContext.js', 'services/commandProcessor.generated.js', 'services/recordingProcessor.js']) {
       vm.runInContext(await source(`extension/${script}`), context);
     }
+    const composite = scenario === 'composite';
+    const unavailable = scenario === 'unavailable' || composite;
     const original = { identity: { patientId: 'patient-1', studyId: 'study-1', accessionNumber: 'accession-1' },
-      examName: 'Abdome total', examContextId: 'abdome', source: 'structured_dom', capturedAt: '2026-12-15T10:00:00Z' };
-    const same = { ...original, identity: { patientId: 'patient-1', studyId: 'study-1' }, examName: 'US Abdome total' };
+      examName: composite ? 'Mamaria com axilas' : 'Abdome total', examContextId: composite ? 'mama' : 'abdome', source: 'structured_dom', capturedAt: '2026-12-15T10:00:00Z' };
+    const same = { ...original, identity: { patientId: 'patient-1', studyId: 'study-1' }, examName: composite ? original.examName : 'US Abdome total' };
     const empty = { identity: {}, source: 'unavailable', captureReason: 'PACS_STUDY_LOOKUP_UNAVAILABLE' };
     const commands = [{ id: 'figado', executed: true }, { id: 'biliar', executed: true }];
     const processedText = 'Fígado em grau discreto. Vesícula biliar: Ausente.';
@@ -353,7 +355,7 @@ for (const scenario of ['transient', 'unavailable', 'navigation']) {
     EV.getExamSnapshot = () => same;
     EV.captureExamSnapshot = async () => {
       captures++;
-      if (!restored && (scenario === 'unavailable' || scenario === 'transient' && captures === 1)) return empty;
+      if (!restored && (unavailable || scenario === 'transient' && captures === 1)) return empty;
       return same;
     };
     EV.watchExamIdentity = (_, callback) => {
@@ -379,7 +381,7 @@ for (const scenario of ['transient', 'unavailable', 'navigation']) {
         // O usuário voltou antes de a transcrição ficar pronta.
       }
       return { ok: true, data: { success: true, text: processedText, originalText: 'Fígado em grau discreto. Vesícula biliar não visualizada.',
-        exam: { contextId: 'abdome' }, pipelineVersion: 5, medicalCommands: commands } };
+        exam: composite ? { contextId: 'mama', contextIds: ['mama', 'axilas'] } : { contextId: 'abdome' }, pipelineVersion: 5, medicalCommands: commands } };
     } };
     EV.insertTextIntoEden = async (text, _, validate) => {
       assert.equal(text, processedText);
@@ -399,7 +401,7 @@ for (const scenario of ['transient', 'unavailable', 'navigation']) {
       assert.equal(first.commands, commands);
       assert.equal(first.processing.retryDecision, 'revalidate_exam');
       assert.equal(EV.canRevalidateRecording(first), true);
-      if (scenario === 'unavailable') {
+      if (unavailable) {
         assert.equal(captures, 3);
         assert.equal(first.processing.lastError.code, 'EXAM_IDENTITY_UNAVAILABLE');
         assert.equal(first.processing.identityResult.status, 'UNAVAILABLE');
@@ -419,7 +421,13 @@ for (const scenario of ['transient', 'unavailable', 'navigation']) {
     assert.equal(metadata.examSnapshot.identity.patientId, 'patient-1');
     assert.equal(metadata.processing.identityCurrent.identity.studyId, 'study-1');
     assert.equal(metadata.processing.identityResult.status, 'MATCH');
-    assert.equal(metadata.processing.identityBeforeInsert.examName, 'US Abdome total');
+    assert.equal(metadata.processing.identityBeforeInsert.examName, same.examName);
+    if (composite) {
+      assert.equal(metadata.processing.contextTrace.status, 'RESOLVED');
+      assert.equal(metadata.processing.contextTrace.compositeMatch, true);
+      assert.deepEqual([...metadata.processing.contextTrace.resolvedContexts], ['mama', 'axilas']);
+      assert.ok(metadata.processing.identityEvents.some(event => event.contextCheck === 'REVALIDATE_EXAM_IDENTITY' && event.status === 'MATCH'));
+    }
   });
 }
 
